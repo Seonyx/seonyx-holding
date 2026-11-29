@@ -407,11 +407,14 @@ namespace Seonyx.Web.Controllers
                     .Select(g => g.Key),
                 StringComparer.OrdinalIgnoreCase);
 
+            // From the runs, not ParagraphText (which leaves overlay text out).
+            var texts = ManuscriptText.ForParagraphs(db, paragraphs, true);
+
             foreach (var para in paragraphs)
             {
                 sb.AppendLine(breakPids.Contains(para.UniqueID ?? "")
                     ? BreakKinds.SceneBreakSymbol
-                    : para.ParagraphText);
+                    : texts[para.ParagraphID]);
                 sb.AppendLine();
             }
 

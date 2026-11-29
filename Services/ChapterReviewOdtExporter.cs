@@ -80,7 +80,8 @@ namespace Seonyx.Web.Services
                     WriteMimetype(zip);
                     WriteManifest(zip);
                     WriteStyles(zip);
-                    WriteContent(zip, chapterTitle, paragraphs, uniqueIdToPid, breakPids);
+                    WriteContent(zip, chapterTitle, paragraphs, uniqueIdToPid, breakPids,
+                        ManuscriptText.ForParagraphs(db, paragraphs, false));
                     WriteMeta(zip, chapterTitle, bookTitle, DateTime.UtcNow);
                 }
                 return ms.ToArray();
@@ -188,10 +189,25 @@ namespace Seonyx.Web.Services
             WriteXmlEntry(zip, "styles.xml", doc);
         }
 
+        // Text with a line break as text:line-break (a bare newline in ODT
+        // text is just whitespace).
+        private static object[] BodyNodes(string text)
+        {
+            var lines = (text ?? "").Split('\n');
+            var nodes = new System.Collections.Generic.List<object>();
+            for (int i = 0; i < lines.Length; i++)
+            {
+                if (i > 0) nodes.Add(new XElement(NsText + "line-break"));
+                nodes.Add(new XText(lines[i]));
+            }
+            return nodes.ToArray();
+        }
+
         private static void WriteContent(ZipArchive zip, string chapterTitle,
             System.Collections.Generic.List<Models.Paragraph> paragraphs,
             System.Collections.Generic.Dictionary<string, string> uniqueIdToPid,
-            System.Collections.Generic.HashSet<string> breakPids)
+            System.Collections.Generic.HashSet<string> breakPids,
+            System.Collections.Generic.Dictionary<int, string> texts)
         {
             var body = new XElement(NsOffice + "text",
                 new XElement(NsText + "p",
@@ -214,9 +230,10 @@ namespace Seonyx.Web.Services
                     new XElement(NsText + "span",
                         new XAttribute(NsText + "style-name", "PidLabel"),
                         new XText(label + Nbsp)),
-                    new XText(breakPids.Contains(para.UniqueID ?? "")
+                    // From the runs, not ParagraphText (which leaves overlay text out)
+                    BodyNodes(breakPids.Contains(para.UniqueID ?? "")
                         ? BreakKinds.SceneBreakSymbol
-                        : (para.ParagraphText ?? ""))
+                        : texts[para.ParagraphID])
                 );
                 body.Add(paraEl);
             }
