@@ -1038,13 +1038,35 @@
 }
 
 /* Overlay: diegetic on-screen text (HUD banners, sponsored alerts, etc.)
-   rendered as a tinted pill, with the @type shown on hover. */
+   rendered as a tinted pill, with the @type shown on hover. One overlay is
+   often several spans (bold, plain, italic runs); each carries the tint and
+   the top/bottom border, and only the first and last get the rounded caps
+   (rte-overlay-start / rte-overlay-end, set by markOverlayEdges in
+   rich-text-editor.js) so the whole overlay reads as one pill. A span that
+   wraps keeps its caps on its first/last line only (box-decoration-break:
+   slice, the default). */
 .rte-overlay {
     position: relative;
     background: #ecfeff;
     border: 1px solid #99f6e4;
-    border-radius: 9999px;
-    padding: 0.05rem 0.5rem;
+    border-left-width: 0;
+    border-right-width: 0;
+    border-radius: 0;
+    padding: 0.05rem 0;
+}
+
+.rte-overlay-start {
+    border-left-width: 1px;
+    border-top-left-radius: 9999px;
+    border-bottom-left-radius: 9999px;
+    padding-left: 0.5rem;
+}
+
+.rte-overlay-end {
+    border-right-width: 1px;
+    border-top-right-radius: 9999px;
+    border-bottom-right-radius: 9999px;
+    padding-right: 0.5rem;
 }
 
 .rte-overlay:hover::after {

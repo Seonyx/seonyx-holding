@@ -197,7 +197,7 @@ namespace Seonyx.Web.Services
         // The lines of one paragraph in the chapter text file. Formatting is
         // dropped (Piper has no emphasis prosody); a line break starts a new
         // line. Overlay text is skipped unless includeOverlays, in which case
-        // it gets its own line between two "## PAUSE" directives. The overlay
+        // it gets its own line(s) between one pair of "## PAUSE" directives. The overlay
         // TYPE is never consulted, so output cannot depend on it.
         private static List<string> ParagraphLines(IList<InlineRun> runs, bool includeOverlays)
         {
@@ -215,15 +215,32 @@ namespace Seonyx.Web.Services
             while (i < runs.Count)
             {
                 var r = runs[i];
-                if (r.IsBreak) { flush(); i++; continue; }
-                if (r.OverlayType == null) { current.Append(r.Text); i++; continue; }
-
-                var overlay = new StringBuilder();
-                while (i < runs.Count && !runs[i].IsBreak && runs[i].OverlayType != null)
+                if (r.OverlayType == null)
                 {
-                    overlay.Append(runs[i].Text);
+                    if (r.IsBreak) flush(); else current.Append(r.Text);
+                    i++;
+                    continue;
+                }
+
+                // The overlay, line by line: a line break inside it (one
+                // carrying an overlay type) starts a new line of the
+                // overlay, not a new overlay.
+                var overlayLines = new List<string>();
+                var overlay = new StringBuilder();
+                while (i < runs.Count && runs[i].OverlayType != null)
+                {
+                    if (runs[i].IsBreak)
+                    {
+                        overlayLines.Add(overlay.ToString());
+                        overlay.Clear();
+                    }
+                    else
+                    {
+                        overlay.Append(runs[i].Text);
+                    }
                     i++;
                 }
+                overlayLines.Add(overlay.ToString());
 
                 if (!includeOverlays)
                 {
@@ -233,11 +250,12 @@ namespace Seonyx.Web.Services
                 }
 
                 flush();
-                var spoken = NormaliseText(overlay.ToString());
-                if (!string.IsNullOrEmpty(spoken))
+                var spoken = overlayLines.Select(NormaliseText)
+                    .Where(t => !string.IsNullOrEmpty(t)).ToList();
+                if (spoken.Count > 0)
                 {
                     lines.Add("## PAUSE");
-                    lines.Add(spoken);
+                    lines.AddRange(spoken);
                     lines.Add("## PAUSE");
                 }
             }

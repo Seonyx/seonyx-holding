@@ -98,6 +98,10 @@
             var br = document.createElement('br');
             br.className = 'rte-break';
             br.setAttribute('data-run-index', String(index));
+            // A line break inside an overlay belongs to it: carried here so
+            // domToModel (run before every save) reads it back, and so
+            // markOverlayEdges draws the overlay as one bubble across it.
+            if (run.overlayType) br.setAttribute('data-overlay-type', run.overlayType);
             return br;
         }
 
@@ -144,6 +148,31 @@
                 i++;
             }
         }
+        markOverlayEdges();
+    }
+
+    // One overlay is usually several runs (bold, plain, italic...), each
+    // its own flat span. So that it draws as ONE bubble, only the span
+    // that starts it gets the left cap (rte-overlay-start) and only the
+    // span that ends it gets the right cap (rte-overlay-end). A line break
+    // carrying the same overlay type continues the bubble; a different
+    // type, or no overlay, ends it.
+    function markOverlayEdges() {
+        var els = [];
+        for (var c = 0; c < root.childNodes.length; c++) {
+            if (root.childNodes[c].nodeType === 1) els.push(root.childNodes[c]);
+        }
+        for (var i = 0; i < els.length; i++) {
+            var el = els[i];
+            var type = el.getAttribute('data-overlay-type');
+            var isOverlaySpan = !!type && el.tagName !== 'BR';
+            el.classList.toggle('rte-overlay-start', isOverlaySpan && !sameOverlayType(els[i - 1], type));
+            el.classList.toggle('rte-overlay-end', isOverlaySpan && !sameOverlayType(els[i + 1], type));
+        }
+    }
+
+    function sameOverlayType(el, type) {
+        return !!el && el.getAttribute('data-overlay-type') === type;
     }
 
     // ------------------------------------------------------------
@@ -271,27 +300,6 @@
         return { first: startRunIndex, last: endRunIndex };
     }
 
-    function restoreSelectionAcrossRuns(firstIndex, lastIndex) {
-        reindexSpans();
-        var children = root.childNodes;
-        var startNode = null, endNode = null;
-        for (var i = 0; i < children.length; i++) {
-            var idx = parseInt(children[i].getAttribute && children[i].getAttribute('data-run-index'), 10);
-            if (idx === firstIndex) startNode = children[i];
-            if (idx === lastIndex) endNode = children[i];
-        }
-        if (!startNode || !endNode) return;
-
-        var range = document.createRange();
-        try {
-            range.setStartBefore(startNode);
-            range.setEndAfter(endNode);
-            var sel = window.getSelection();
-            sel.removeAllRanges();
-            sel.addRange(range);
-        } catch (e) { /* best-effort */ }
-    }
-
     // Absolute character offset (from the start of the whole paragraph) of
     // the given run-index + in-run-offset, against a caller-supplied runs
     // array (so it can be measured against either the pre- or
@@ -371,6 +379,57 @@
         runs = coalesce(runs);
         renderRuns();
         markDirty();
+    }
+
+    // "Mark as overlay": like applyStyleToRange(range, 'overlayType', type)
+    // but first pulls both ends of the selection in past whitespace and
+    // line breaks. A drag that starts or ends on a space (almost invisible
+    // when selected) would otherwise give that space an overlay of its own.
+    // Spaces inside the selection are kept. A no-op if nothing but
+    // whitespace is selected.
+    function applyOverlay(explicitRange, overlayType) {
+        var sel = getSelectionRunRange(explicitRange);
+        if (!sel) return;
+        sel = trimSelectionEdges(sel);
+        if (!sel) return;
+        var norm = normaliseRangeToRuns(sel);
+        for (var i = norm.first; i <= norm.last; i++) {
+            runs[i].overlayType = overlayType;
+        }
+        runs = coalesce(runs);
+        renderRuns();
+        markDirty();
+    }
+
+    // Model length of a run: a break counts as one unit.
+    function runLength(run) {
+        return run.isBreak ? 1 : (run.text || '').length;
+    }
+
+    function isBlankUnit(run, offset) {
+        return run.isBreak || /\s/.test((run.text || '').charAt(offset));
+    }
+
+    // Returns sel with its start moved forward and its end moved back past
+    // whitespace/breaks (crossing runs as needed), or null if nothing else
+    // is selected. Both ends finish inside text, never on a run seam.
+    function trimSelectionEdges(sel) {
+        var sRun = sel.startRun, sOff = sel.startOffset;
+        var eRun = sel.endRun, eOff = sel.endOffset;
+        function before() { return sRun < eRun || (sRun === eRun && sOff < eOff); }
+
+        while (before()) {
+            if (sOff >= runLength(runs[sRun])) { sRun++; sOff = 0; continue; }
+            if (isBlankUnit(runs[sRun], sOff)) { sOff++; continue; }
+            break;
+        }
+        while (before()) {
+            if (eOff <= 0) { eRun--; eOff = runLength(runs[eRun]); continue; }
+            if (isBlankUnit(runs[eRun], eOff - 1)) { eOff--; continue; }
+            break;
+        }
+        if (!before()) return null;
+        return { startRun: sRun, startOffset: sOff, endRun: eRun, endOffset: eOff, collapsed: false };
     }
 
     // Strips ALL styling (bold, italic, emphasis type, small caps, overlay)
@@ -529,6 +588,7 @@
                 var br = emptyRun();
                 br.isBreak = true;
                 br.text = null;
+                br.overlayType = node.getAttribute('data-overlay-type') || null;
                 result.push(br);
                 continue;
             }
@@ -560,11 +620,12 @@
             e.preventDefault();
             return;
         }
-        if (e.inputType === 'insertParagraph') {
-            // Shift+Enter (and plain Enter, since paragraph breaks are
-            // handled at the Paragraph level, not inside one) -- insert
-            // a break run instead of letting the browser create a new
-            // block element.
+        if (e.inputType === 'insertParagraph' || e.inputType === 'insertLineBreak') {
+            // Enter (insertParagraph) and Shift+Enter (insertLineBreak) both
+            // insert a break run -- paragraph breaks are handled at the
+            // Paragraph level, not inside one. Left to the browser, Enter
+            // creates a block element and Shift+Enter types a literal
+            // newline into the run's text (no break run at all).
             e.preventDefault();
             insertBreakAtCursor();
             return;
@@ -626,28 +687,75 @@
     function insertBreakAtCursor() {
         var sel = getSelectionRunRange();
         if (!sel) return;
-        var norm = normaliseRangeToRuns(sel);
-        // Remove any selected content first (norm.first..norm.last),
-        // matching typical "typing replaces selection" semantics.
-        if (norm.last > norm.first || !sel.collapsed) {
+        var insertAt;
+        if (sel.collapsed) {
+            // Split the run the cursor sits in; splitRunAtOffset returns
+            // the index the break belongs at (before the run at offset 0,
+            // after it at its end, between the halves otherwise).
+            insertAt = runs[sel.startRun].isBreak
+                ? sel.startRun + (sel.startOffset > 0 ? 1 : 0)
+                : splitRunAtOffset(sel.startRun, sel.startOffset);
+        } else {
+            // Remove the selected content first, matching typical
+            // "typing replaces selection" semantics.
+            var norm = normaliseRangeToRuns(sel);
             runs.splice(norm.first, norm.last - norm.first + 1);
+            insertAt = norm.first;
         }
+
+        // Inside an overlay (the same type on both sides), the break and
+        // the text typed after it stay in the overlay.
+        var prev = runs[insertAt - 1], next = runs[insertAt];
+        var overlayType = (prev && next && prev.overlayType && prev.overlayType === next.overlayType)
+            ? prev.overlayType : null;
+
         var breakRun = emptyRun();
         breakRun.isBreak = true;
         breakRun.text = null;
-        runs.splice(norm.first, 0, breakRun);
-
+        breakRun.overlayType = overlayType;
         var after = applyPending(emptyRun());
-        runs.splice(norm.first + 1, 0, after);
+        after.overlayType = overlayType;
+        runs.splice(insertAt, 0, breakRun, after);
         pendingStyleOverrides = null;
+
+        var breaksBefore = 0;
+        for (var i = 0; i < insertAt; i++) {
+            if (runs[i].isBreak) breaksBefore++;
+        }
 
         runs = coalesce(runs);
         renderRuns();
-        restoreSelectionAcrossRuns(
-            Math.min(norm.first + 1, runs.length - 1),
-            Math.min(norm.first + 1, runs.length - 1)
-        );
+        placeCursorAfterBreak(breaksBefore);
         markDirty();
+    }
+
+    // Collapsed cursor at the start of whatever follows the (n+1)th break
+    // (n = breaksBefore). Found by counting breaks because coalescing can
+    // merge the empty run after the break into the run that follows it.
+    // Selecting that whole run instead (as this used to) would make the
+    // next keystroke replace its text.
+    function placeCursorAfterBreak(breaksBefore) {
+        var els = [];
+        for (var c = 0; c < root.childNodes.length; c++) {
+            if (root.childNodes[c].nodeType === 1) els.push(root.childNodes[c]);
+        }
+        var seen = 0;
+        for (var i = 0; i < els.length; i++) {
+            if (els[i].tagName !== 'BR') continue;
+            if (seen++ < breaksBefore) continue;
+            var range = document.createRange();
+            var nextEl = els[i + 1];
+            if (nextEl && nextEl.tagName !== 'BR') {
+                range.setStart(nextEl.firstChild || nextEl, 0);
+            } else {
+                range.setStartAfter(els[i]);
+            }
+            range.collapse(true);
+            var s = window.getSelection();
+            s.removeAllRanges();
+            s.addRange(range);
+            return;
+        }
     }
 
     function applyPending(run) {
@@ -843,6 +951,7 @@
         splitRunAtOffset: splitRunAtOffset,
         normaliseRangeToRuns: normaliseRangeToRuns,
         applyStyleToRange: applyStyleToRange,
+        applyOverlay: applyOverlay,
         applyEmphType: applyEmphType,
         toggleStyleForRange: toggleStyleForRange,
         clearFormatting: clearFormatting,

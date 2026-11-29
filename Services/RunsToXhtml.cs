@@ -71,7 +71,7 @@ namespace Seonyx.Web.Services
             int i = 0;
             while (i < runs.Count)
             {
-                var overlay = runs[i].IsBreak ? null : runs[i].OverlayType;
+                var overlay = runs[i].OverlayType;
                 if (overlay == null)
                 {
                     sb.Append(RenderRun(runs[i]));
@@ -79,9 +79,11 @@ namespace Seonyx.Web.Services
                     continue;
                 }
 
-                // Consecutive runs sharing this overlay type form one span.
+                // Consecutive runs sharing this overlay type form one span,
+                // including a line break that carries the type (a break
+                // inside the overlay): <span ...>a<br/>b</span>.
                 sb.Append("<span class=\"").Append(Escape(OverlayClass(overlay))).Append("\">");
-                while (i < runs.Count && !runs[i].IsBreak && runs[i].OverlayType == overlay)
+                while (i < runs.Count && runs[i].OverlayType == overlay)
                 {
                     sb.Append(RenderRun(runs[i]));
                     i++;

@@ -89,7 +89,7 @@
         if (overlayDialog.returnValue === 'ok' && pendingRange && overlayInput) {
             var value = overlayInput.value.trim();
             if (value) {
-                RTE.applyStyleToRange(pendingRange, 'overlayType', value);
+                RTE.applyOverlay(pendingRange, value);
             }
         }
         pendingRange = null;
