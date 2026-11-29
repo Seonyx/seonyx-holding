@@ -106,5 +106,76 @@ aside.overlay p {
                 return DefaultCss;
             }
         }
+
+        /// <summary>Largest stylesheet the editor page will save.</summary>
+        public const int MaxLength = 64 * 1024;
+
+        /// <summary>Copy of the previous version, kept by Save.</summary>
+        public const string BackupFileName = "overlay-styles.previous.css";
+
+        /// <summary>
+        /// Writes css as the project's overlay stylesheet, first copying the
+        /// current file (if any) to overlay-styles.previous.css so one undo
+        /// step survives a bad edit. The new text goes to a temporary file
+        /// that then replaces the real one, so a failed write never leaves a
+        /// half-written stylesheet. Returns false and sets error on failure.
+        /// </summary>
+        public static bool Save(string projectFolderPath, string css, out string error)
+        {
+            error = null;
+            if (string.IsNullOrEmpty(projectFolderPath))
+            {
+                error = "This project has no folder, so there is nowhere to save the stylesheet.";
+                return false;
+            }
+            css = (css ?? "").Replace("\r\n", "\n").Replace("\n", "\r\n");
+            if (css.Length > MaxLength)
+            {
+                error = "The stylesheet is " + css.Length + " characters; the limit is " + MaxLength + ".";
+                return false;
+            }
+
+            var path = Path.Combine(projectFolderPath, FileName);
+            var temp = path + ".tmp";
+            try
+            {
+                Directory.CreateDirectory(projectFolderPath);
+                File.WriteAllText(temp, css);
+                var backup = Path.Combine(projectFolderPath, BackupFileName);
+                if (!File.Exists(path))
+                {
+                    File.Move(temp, path);
+                    return true;
+                }
+                try
+                {
+                    File.Replace(temp, path, backup);
+                }
+                catch (Exception ex) when (ex is PlatformNotSupportedException || ex is IOException)
+                {
+                    // Some file systems cannot do an atomic replace; fall back
+                    // to copy-then-overwrite (the backup is taken first).
+                    File.Copy(path, backup, true);
+                    File.Copy(temp, path, true);
+                    File.Delete(temp);
+                }
+                return true;
+            }
+            catch (Exception ex)
+            {
+                error = "Could not save " + path + " (" + ex.Message + ").";
+                try { if (File.Exists(temp)) File.Delete(temp); } catch { }
+                return false;
+            }
+        }
+
+        /// <summary>The previous version kept by Save, or null if there is none.</summary>
+        public static string LoadPrevious(string projectFolderPath)
+        {
+            if (string.IsNullOrEmpty(projectFolderPath)) return null;
+            var path = Path.Combine(projectFolderPath, BackupFileName);
+            try { return File.Exists(path) ? File.ReadAllText(path) : null; }
+            catch { return null; }
+        }
     }
 }

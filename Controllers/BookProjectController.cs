@@ -218,6 +218,140 @@ namespace Seonyx.Web.Controllers
             return RedirectToAction("Edit", new { id });
         }
 
+        // ---------------------------------------------------------------
+        // Overlay stylesheet editor: {project folder}/overlay-styles.css,
+        // bundled into every EPUB (BookML Amendment 2 section 2.3).
+        // The action is not called OverlayStyles because that would hide
+        // the OverlayStyles service class inside this controller.
+        // ---------------------------------------------------------------
+
+        public ActionResult OverlayCss(int id)
+        {
+            if (!IsAuthenticated()) return RedirectToAction("Login", "Admin");
+
+            var project = db.BookProjects.Find(id);
+            if (project == null) return HttpNotFound();
+
+            string warning;
+            var css = OverlayStyles.LoadOrCreate(project.FolderPath, out warning);
+            return View(BuildOverlayStylesModel(project, css, warning));
+        }
+
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        public ActionResult OverlayCss(OverlayStylesViewModel model)
+        {
+            if (!IsAuthenticated()) return RedirectToAction("Login", "Admin");
+
+            var project = db.BookProjects.Find(model.BookProjectID);
+            if (project == null) return HttpNotFound();
+
+            string error;
+            if (!OverlayStyles.Save(project.FolderPath, model.Css, out error))
+                return View(BuildOverlayStylesModel(project, model.Css, error));
+
+            TempData["Message"] = "Overlay styles saved. They apply to the next EPUB you export.";
+            return RedirectToAction("OverlayCss", new { id = project.BookProjectID });
+        }
+
+        private OverlayStylesViewModel BuildOverlayStylesModel(BookProject project, string css, string warning)
+        {
+            var model = new OverlayStylesViewModel
+            {
+                BookProjectID = project.BookProjectID,
+                ProjectName   = project.ProjectName,
+                Css           = css,
+                Warning       = warning,
+                PreviousCss   = OverlayStyles.LoadPrevious(project.FolderPath),
+                BookCss       = EpubExporter.BuildCss(),
+                DefaultCss    = OverlayStyles.DefaultCss
+            };
+
+            // Every (type, paragraph) pair in the project, in reading order.
+            // Grouped in memory without regard to case, as SQL Server's
+            // collation and the CSS class name both ignore case.
+            var uses = db.ParagraphRuns
+                .Where(r => r.OverlayType != null && r.Paragraph.Chapter.BookProjectID == project.BookProjectID)
+                .Select(r => new
+                {
+                    r.OverlayType,
+                    r.ParagraphID,
+                    r.Paragraph.UniqueID,
+                    r.Paragraph.Chapter.SortOrder,
+                    r.Paragraph.Chapter.ChapterNumber,
+                    r.Paragraph.OrdinalPosition
+                })
+                .Distinct()
+                .ToList()
+                .OrderBy(u => u.SortOrder).ThenBy(u => u.ChapterNumber).ThenBy(u => u.OrdinalPosition)
+                .GroupBy(u => u.OverlayType, StringComparer.OrdinalIgnoreCase)
+                .OrderBy(g => g.Key, StringComparer.OrdinalIgnoreCase)
+                .Take(30)
+                .ToList();
+
+            if (uses.Count > 0)
+            {
+                var sampleIds = uses.Select(g => g.First().ParagraphID).Distinct().ToList();
+                var runsByPara = db.ParagraphRuns
+                    .Where(r => sampleIds.Contains(r.ParagraphID))
+                    .ToList()
+                    .GroupBy(r => r.ParagraphID)
+                    .ToDictionary(g => g.Key, g => g.OrderBy(r => r.Seq).ToList());
+
+                foreach (var g in uses)
+                {
+                    var first = g.First();
+                    model.Types.Add(new OverlayTypeSample
+                    {
+                        Type           = g.Key,
+                        ClassName      = ClassNameFor(g.Key),
+                        ParagraphCount = g.Select(u => u.ParagraphID).Distinct().Count(),
+                        SamplePid      = first.UniqueID,
+                        SampleHtml     = RunsToXhtml.RenderParagraph(
+                            ParagraphRunService.ToInlineRuns(runsByPara[first.ParagraphID]), null)
+                    });
+                }
+            }
+            else
+            {
+                // No overlays marked yet: show the starter types, one inside a
+                // sentence and one as a whole paragraph.
+                AddMadeUpSample(model, "hud", new[] { "LAP 3 OF 12", null, "FUEL LOW" }, true);
+                AddMadeUpSample(model, "Sponsored Alert", new[] { "Stay hydrated with AguaPure." }, false);
+                AddMadeUpSample(model, "System Message", new[] { "Connection lost." }, false);
+                AddMadeUpSample(model, "Subtitle", new[] { "Where are you going?" }, false);
+            }
+
+            return model;
+        }
+
+        // A null entry in lines is a line break inside the overlay.
+        private static void AddMadeUpSample(OverlayStylesViewModel model, string type, string[] lines, bool wholeParagraph)
+        {
+            var runs = new System.Collections.Generic.List<InlineRun>();
+            if (!wholeParagraph) runs.Add(new InlineRun { Text = "The words appeared in front of him: " });
+            foreach (var line in lines)
+            {
+                runs.Add(line == null
+                    ? new InlineRun { IsBreak = true, OverlayType = type }
+                    : new InlineRun { Text = line, OverlayType = type });
+            }
+            if (!wholeParagraph) runs.Add(new InlineRun { Text = " Then they faded." });
+
+            model.Types.Add(new OverlayTypeSample
+            {
+                Type       = type,
+                ClassName  = ClassNameFor(type),
+                SampleHtml = RunsToXhtml.RenderParagraph(runs, null)
+            });
+        }
+
+        private static string ClassNameFor(string type)
+        {
+            var suffix = RunsToXhtml.NormaliseClassSuffix(type);
+            return suffix == null ? null : "overlay-" + suffix;
+        }
+
         public ActionResult CoverImage(int id)
         {
             if (!IsAuthenticated()) return RedirectToAction("Login", "Admin");

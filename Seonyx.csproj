@@ -202,6 +202,7 @@
     <Compile Include="Models\ViewModels\BookEditor\RepairRunsViewModel.cs" />
     <Compile Include="Models\ViewModels\BookEditor\ExportViewModel.cs" />
     <Compile Include="Models\ViewModels\BookEditor\AudiobookConfigViewModel.cs" />
+    <Compile Include="Models\ViewModels\BookEditor\OverlayStylesViewModel.cs" />
     <Compile Include="Models\ViewModels\BookEditor\EpubConfigViewModel.cs" />
     <Compile Include="Models\ViewModels\BookEditor\CharacterViewModel.cs" />
     <Compile Include="Services\ChapterReviewOdtExporter.cs" />
@@ -286,6 +287,7 @@
     <Content Include="Views\BookProject\Index.cshtml" />
     <Content Include="Views\BookProject\Create.cshtml" />
     <Content Include="Views\BookProject\Edit.cshtml" />
+    <Content Include="Views\BookProject\OverlayCss.cshtml" />
     <Content Include="Views\FileUpload\Index.cshtml" />
     <Content Include="Views\Editor\Index.cshtml" />
     <Content Include="Views\Editor\RepairRuns.cshtml" />

@@ -1,0 +1,244 @@
+@model Seonyx.Web.Models.ViewModels.BookEditor.OverlayStylesViewModel
+@{
+    Layout = "~/Views/Shared/_AdminLayout.cshtml";
+    ViewBag.Title = "Overlay Styles - " + Model.ProjectName;
+}
+
+@section Styles {
+    <link href="~/Content/css/book-editor.css" rel="stylesheet" />
+    <style>
+        .ovl-intro { max-width: 60rem; color: #444; }
+        .ovl-intro code { background: #f3f3f3; padding: 0 0.25em; }
+        .ovl-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 1rem; align-items: start; }
+        @@media (max-width: 900px) { .ovl-grid { grid-template-columns: minmax(0, 1fr); } }
+        .ovl-pane h2 { font-size: 1.1rem; margin: 0 0 0.5rem; }
+        #ovl-css {
+            width: 100%; box-sizing: border-box; min-height: 32rem;
+            font-family: Consolas, "Courier New", monospace; font-size: 0.85rem; line-height: 1.4;
+            tab-size: 4; white-space: pre; overflow: auto;
+            border: 1px solid #ccc; border-radius: 4px; padding: 0.5rem;
+        }
+        #ovl-preview {
+            width: 100%; box-sizing: border-box; height: 32rem;
+            border: 1px solid #ccc; border-radius: 4px; background: #fff;
+        }
+        .ovl-preview-bar { display: flex; gap: 1rem; align-items: center; margin-bottom: 0.5rem; font-size: 0.9rem; }
+        .ovl-preview-bar h2 { margin: 0; flex: 1; }
+        .ovl-preview-bar label { font-weight: normal; margin: 0; }
+        .ovl-status { font-size: 0.85rem; color: #666; margin-left: 0.5rem; }
+        .ovl-status.dirty { color: #b45309; }
+        .ovl-rule-yes { color: #166534; }
+        .ovl-rule-no { color: #666; }
+        .ovl-types code { background: #f3f3f3; padding: 0 0.25em; }
+        .ovl-warning { background: #fff7ed; border: 1px solid #fdba74; color: #7c2d12; padding: 0.75rem 1rem; border-radius: 4px; margin-bottom: 1rem; }
+    </style>
+}
+
+<div class="page-header">
+    <h1>Overlay Styles: @Model.ProjectName</h1>
+    <div>
+        <a href="@Url.Action("Edit", new { id = Model.BookProjectID })" class="btn btn-secondary">Back to Project</a>
+        <a href="/admin/bookeditor/export/EpubConfig?projectId=@Model.BookProjectID" class="btn btn-secondary">Generate EPUB</a>
+    </div>
+</div>
+
+@if (!string.IsNullOrEmpty(Model.Warning))
+{
+    <div class="ovl-warning">@Model.Warning</div>
+}
+
+<p class="ovl-intro">
+    This stylesheet is bundled into every EPUB of this book as <code>css/overlay-styles.css</code>.
+    The <code>.overlay</code> rule applies to every overlay; add an <code>.overlay-&lt;type&gt;</code>
+    rule to style one type. An overlay inside a sentence is a <code>span</code>, and an overlay that
+    fills a whole paragraph is an <code>aside</code>. The preview uses the EPUB's own page styles and
+    real paragraphs from the book, and updates as you type. Changes apply to the next EPUB you export;
+    the editor's own overlay colours are not affected.
+</p>
+
+@using (Html.BeginForm("OverlayCss", "BookProject", FormMethod.Post, new { id = "ovl-form" }))
+{
+    @Html.AntiForgeryToken()
+    @Html.HiddenFor(m => m.BookProjectID)
+
+    <div class="ovl-grid">
+        <div class="ovl-pane">
+            <h2>Stylesheet</h2>
+            <textarea id="ovl-css" name="Css" spellcheck="false" autocomplete="off">@Model.Css</textarea>
+            <div class="form-actions">
+                <button type="submit" class="btn btn-primary">Save</button>
+                <button type="button" class="btn btn-secondary" id="ovl-revert" title="Discard the changes made since the page loaded">Undo unsaved changes</button>
+                @if (Model.PreviousCss != null)
+                {
+                    <button type="button" class="btn btn-secondary" id="ovl-previous" title="Load the version that was in place before the last save">Load previous save</button>
+                }
+                <button type="button" class="btn btn-secondary" id="ovl-default" title="Load the built-in starter stylesheet">Load default</button>
+                <span class="ovl-status" id="ovl-status">No unsaved changes</span>
+            </div>
+            <p class="ovl-intro" style="font-size: 0.85rem;">
+                The load buttons only fill the box; nothing is written until you press Save.
+                Each save keeps the version it replaces, so one step back is always available.
+            </p>
+        </div>
+
+        <div class="ovl-pane">
+            <div class="ovl-preview-bar">
+                <h2>Preview</h2>
+                <label><input type="checkbox" id="ovl-dark" /> Night mode page</label>
+            </div>
+            <iframe id="ovl-preview" sandbox="" title="Overlay preview"></iframe>
+        </div>
+    </div>
+}
+
+<h2 style="margin-top: 1.5rem;">Overlay types</h2>
+@if (Model.Types.Count > 0 && Model.Types[0].SamplePid == null)
+{
+    <p class="ovl-intro">No overlays are marked in this book yet, so the preview shows made-up examples of the starter types.</p>
+}
+<table class="admin-table ovl-types">
+    <thead>
+        <tr>
+            <th>Type</th>
+            <th>CSS class</th>
+            <th>Paragraphs</th>
+            <th>Preview paragraph</th>
+            <th>Own rule?</th>
+        </tr>
+    </thead>
+    <tbody>
+        @foreach (var t in Model.Types)
+        {
+            <tr>
+                <td>@t.Type</td>
+                <td>
+                    @if (t.ClassName != null)
+                    {
+                        <code>.@t.ClassName</code>
+                    }
+                    else
+                    {
+                        <span class="ovl-rule-no">none (baseline only)</span>
+                    }
+                </td>
+                <td>@(t.SamplePid == null ? "-" : t.ParagraphCount.ToString())</td>
+                <td>@(t.SamplePid ?? "made-up example")</td>
+                <td class="ovl-rule" data-class="@t.ClassName"></td>
+            </tr>
+        }
+    </tbody>
+</table>
+
+@* Data for the preview script. Razor encodes these, and the textareas have no
+   name, so they are never posted. *@
+<textarea id="ovl-book-css" hidden readonly>@Model.BookCss</textarea>
+<textarea id="ovl-default-css" hidden readonly>@Model.DefaultCss</textarea>
+@if (Model.PreviousCss != null)
+{
+    <textarea id="ovl-previous-css" hidden readonly>@Model.PreviousCss</textarea>
+}
+<template id="ovl-samples">
+    @foreach (var t in Model.Types)
+    {
+        <p class="ovl-caption">@(t.Type + (t.SamplePid == null ? "" : " - " + t.SamplePid))</p>
+        @Html.Raw(t.SampleHtml)
+    }
+</template>
+
+@section Scripts {
+<script>
+(function () {
+    var box = document.getElementById('ovl-css');
+    var frame = document.getElementById('ovl-preview');
+    var dark = document.getElementById('ovl-dark');
+    var status = document.getElementById('ovl-status');
+    var form = document.getElementById('ovl-form');
+    var bookCss = document.getElementById('ovl-book-css').value;
+    var samples = document.getElementById('ovl-samples').innerHTML;
+    var loaded = box.value;
+    var submitting = false;
+
+    // Preview-only page furniture: captions and the night-mode page.
+    var previewCss =
+        '.ovl-caption { font: 0.75em sans-serif; color: #888; text-indent: 0; margin: 1.2em 0 0.2em; }\n' +
+        'body.ovl-dark { background: #1e1e1e; color: #ddd; }\n' +
+        'body.ovl-dark .ovl-caption { color: #999; }\n';
+
+    // Text inside a style element must not contain "</", or the stylesheet
+    // would end early. Escaping the slash changes nothing in valid CSS.
+    function styleText(css) { return css.replace(/<\//g, '<\\/'); }
+
+    function render() {
+        frame.srcdoc =
+            '<!DOCTYPE html><html><head><meta charset="utf-8">' +
+            '<style>' + styleText(bookCss) + '</style>' +
+            '<style>' + styleText(box.value) + '</style>' +
+            '<style>' + previewCss + '</style>' +
+            '</head><body' + (dark.checked ? ' class="ovl-dark"' : '') + '>' +
+            samples + '</body></html>';
+        markRules();
+        var dirty = box.value !== loaded;
+        status.textContent = dirty ? 'Unsaved changes' : 'No unsaved changes';
+        status.classList.toggle('dirty', dirty);
+    }
+
+    // "Own rule?" column: does the stylesheet mention .overlay-<type>?
+    // A plain text search, ignoring comments; good enough as a hint.
+    function markRules() {
+        var css = box.value.replace(/\/\*[\s\S]*?\*\//g, '');
+        var cells = document.querySelectorAll('.ovl-rule');
+        for (var i = 0; i < cells.length; i++) {
+            var cls = cells[i].getAttribute('data-class');
+            if (!cls) { cells[i].textContent = '-'; continue; }
+            var re = new RegExp('\\.' + cls.replace(/-/g, '\\-') + '(?![a-z0-9_-])', 'i');
+            var has = re.test(css);
+            cells[i].textContent = has ? 'yes' : 'no - baseline .overlay only';
+            cells[i].className = 'ovl-rule ' + (has ? 'ovl-rule-yes' : 'ovl-rule-no');
+        }
+    }
+
+    var timer = null;
+    box.addEventListener('input', function () {
+        clearTimeout(timer);
+        timer = setTimeout(render, 250);
+    });
+    dark.addEventListener('change', render);
+
+    function load(text) {
+        if (box.value !== loaded && !confirm('Replace the text in the box? Your unsaved changes will be lost.')) return;
+        box.value = text;
+        render();
+    }
+    document.getElementById('ovl-revert').addEventListener('click', function () {
+        if (box.value === loaded) return;
+        load(loaded);
+    });
+    document.getElementById('ovl-default').addEventListener('click', function () {
+        load(document.getElementById('ovl-default-css').value);
+    });
+    var prevBtn = document.getElementById('ovl-previous');
+    if (prevBtn) {
+        prevBtn.addEventListener('click', function () {
+            load(document.getElementById('ovl-previous-css').value);
+        });
+    }
+
+    // Tab indents instead of leaving the box (Shift+Tab still leaves it).
+    box.addEventListener('keydown', function (e) {
+        if (e.key === 'Tab' && !e.shiftKey && !e.ctrlKey && !e.altKey) {
+            e.preventDefault();
+            var s = box.selectionStart, en = box.selectionEnd;
+            box.setRangeText('    ', s, en, 'end');
+            box.dispatchEvent(new Event('input'));
+        }
+    });
+
+    form.addEventListener('submit', function () { submitting = true; });
+    window.addEventListener('beforeunload', function (e) {
+        if (!submitting && box.value !== loaded) { e.preventDefault(); e.returnValue = ''; }
+    });
+
+    render();
+})();
+</script>
+}

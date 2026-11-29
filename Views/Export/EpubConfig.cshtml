@@ -18,7 +18,10 @@
 
 <div class="page-header">
     <h1>Generate EPUB: @Model.ProjectName</h1>
-    <a href="@Url.Action("Index", new { projectId = Model.BookProjectID })" class="btn btn-secondary">Back to Export</a>
+    <div>
+        <a href="@Url.Action("OverlayCss", "BookProject", new { id = Model.BookProjectID })" class="btn btn-secondary">Overlay Styles</a>
+        <a href="@Url.Action("Index", new { projectId = Model.BookProjectID })" class="btn btn-secondary">Back to Export</a>
+    </div>
 </div>
 
 @using (Html.BeginForm("ExportEpub", "Export", FormMethod.Post, new { enctype = "multipart/form-data" }))

@@ -13,6 +13,7 @@
     <div>
         <a href="@Url.Action("Index")" class="btn btn-secondary">Back to Projects</a>
         <a href="/admin/bookeditor/characters/Index?bookProjectId=@Model.BookProjectID" class="btn btn-secondary">Characters</a>
+        <a href="@Url.Action("OverlayCss", new { id = Model.BookProjectID })" class="btn btn-secondary">Overlay Styles</a>
     </div>
 </div>
 

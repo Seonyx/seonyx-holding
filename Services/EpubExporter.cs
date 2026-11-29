@@ -362,7 +362,7 @@ navPoints.ToString() +
 "</ncx>";
         }
 
-        private static string BuildCss()
+        internal static string BuildCss()
         {
             return
 "body {\r\n" +
