@@ -123,10 +123,10 @@ namespace Seonyx.Web.Services
                 return result;
             }
 
-            var chapters = db.Chapters
-                .Where(c => c.BookProjectID == projectId)
-                .OrderBy(c => c.ChapterNumber)
-                .ToList();
+            // Book order (as the editor shows it), not number order: unnumbered
+            // chapters are 0 and moved chapters keep their ids. Deleted
+            // chapters are left out.
+            var chapters = ChapterService.LiveInOrder(db, projectId);
 
             var drafts = db.Drafts
                 .Where(d => d.BookProjectID == projectId)

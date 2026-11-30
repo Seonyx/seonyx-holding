@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
@@ -33,9 +34,17 @@ namespace Seonyx.Web.Models
         [StringLength(255)]
         public string SourceFileName { get; set; }
 
-        /// <summary>BookML component id (e.g. 'ch01'). Null for chapters not imported via BookML.</summary>
+        /// <summary>The chapter's identity (e.g. 'CH05'): unique in the book, fixed for
+        /// life and never reused, so it no longer matches ChapterNumber once
+        /// chapters move. BookML export/import match chapters by it, and pids
+        /// made in the chapter start with it. See ChapterService.</summary>
         [StringLength(50)]
         public string BookmlChapterId { get; set; }
+
+        /// <summary>Set when the chapter is deleted in the editor. Its text, notes
+        /// and draft history are kept so it can be restored; every live view
+        /// and export leaves it out.</summary>
+        public DateTime? DeletedDate { get; set; }
 
         [ForeignKey("BookProjectID")]
         public virtual BookProject BookProject { get; set; }

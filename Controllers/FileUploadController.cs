@@ -68,7 +68,7 @@ namespace Seonyx.Web.Controllers
                 BookProjectID  = project.BookProjectID,
                 ProjectName    = project.ProjectName,
                 CoverImagePath = project.CoverImagePath,
-                HasParagraphs  = db.Paragraphs.Any(p => p.Chapter.BookProjectID == project.BookProjectID)
+                HasParagraphs  = db.Paragraphs.Any(p => p.Chapter.BookProjectID == project.BookProjectID && p.Chapter.DeletedDate == null)
             };
 
             // List legacy text uploads
@@ -466,7 +466,7 @@ namespace Seonyx.Web.Controllers
                         }
 
                         var existingChapter = db.Chapters.FirstOrDefault(
-                            c => c.BookProjectID == projectId && c.ChapterNumber == chapterNum);
+                            c => c.BookProjectID == projectId && c.ChapterNumber == chapterNum && c.DeletedDate == null);
 
                         if (existingChapter == null)
                         {
@@ -474,8 +474,7 @@ namespace Seonyx.Web.Controllers
                             {
                                 BookProjectID  = projectId,
                                 ChapterNumber  = parsed.ChapterNumber,
-                                SortOrder      = parsed.ChapterNumber,
-                                BookmlChapterId = "CH" + parsed.ChapterNumber.ToString("D2"),
+                                BookmlChapterId = ChapterService.NewChapterId(db, projectId, parsed.ChapterNumber),
                                 ChapterTitle   = parsed.ChapterTitle,
                                 POV            = parsed.POV,
                                 Setting        = parsed.Setting,
@@ -483,6 +482,7 @@ namespace Seonyx.Web.Controllers
                                 SourceFileName = parsed.SourceFileName
                             };
                             db.Chapters.Add(chapter);
+                            ChapterService.PlaceByNumber(db, projectId, chapter);
                             db.SaveChanges();
 
                             foreach (var pp in parsed.Paragraphs)
@@ -704,7 +704,8 @@ namespace Seonyx.Web.Controllers
         private int AddPlainTextChapter(int projectId, int chapterNum, ParsedChapter parsed, PlainChapterText plain,
             ParagraphRunService runService, List<string> warnings)
         {
-            var chapter = db.Chapters.FirstOrDefault(c => c.BookProjectID == projectId && c.ChapterNumber == chapterNum);
+            var chapter = db.Chapters.FirstOrDefault(c => c.BookProjectID == projectId && c.ChapterNumber == chapterNum
+                                                       && c.DeletedDate == null);
             int ordinal = 1;
             Paragraph reuse = null;
 
@@ -714,15 +715,15 @@ namespace Seonyx.Web.Controllers
                 {
                     BookProjectID   = projectId,
                     ChapterNumber   = chapterNum,
-                    SortOrder       = chapterNum,
-                    BookmlChapterId = "CH" + chapterNum.ToString("D2"),
-                    ChapterTitle    = BlankBookStarter.CleanTitle(plain.Title ?? parsed.ChapterTitle, chapterNum),
+                    BookmlChapterId = ChapterService.NewChapterId(db, projectId, chapterNum),
+                    ChapterTitle    = ChapterService.CleanTitle(plain.Title ?? parsed.ChapterTitle, chapterNum),
                     POV             = Cap(plain.POV, 255),
                     Setting         = Cap(plain.Setting, 500),
                     ChapterPurpose  = plain.ChapterPurpose,
                     SourceFileName  = Cap(parsed.SourceFileName, 255)
                 };
                 db.Chapters.Add(chapter);
+                ChapterService.PlaceByNumber(db, projectId, chapter);
                 db.SaveChanges();
             }
             else
@@ -754,7 +755,7 @@ namespace Seonyx.Web.Controllers
                 else
                 {
                     paragraph = BlankBookStarter.AddEmptyParagraph(db, chapter.ChapterID, ordinal++,
-                        parser.GenerateUniqueID(chapterNum, "P"));
+                        parser.GenerateUniqueID(chapter.BookmlChapterId, "P"));
                 }
                 paragraph.ParagraphText    = text;
                 paragraph.LastModifiedDate = DateTime.Now;

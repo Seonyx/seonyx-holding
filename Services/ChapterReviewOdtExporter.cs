@@ -38,7 +38,7 @@ namespace Seonyx.Web.Services
 
             var project = db.BookProjects.Find(chapter.BookProjectID);
             string bookTitle    = project != null ? project.ProjectName : "Book";
-            string chapterTitle = chapter.ChapterTitle ?? ("Chapter " + chapter.ChapterNumber);
+            string chapterTitle = ChapterService.CleanTitle(chapter.ChapterTitle, chapter.ChapterNumber);
 
             // Load paragraphs in display order. OrdinalPosition is the sole ordering key.
             // Do NOT sort by Pid — Pid is an identity label, not an ordinal.

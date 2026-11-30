@@ -50,8 +50,23 @@ namespace Seonyx.Web.Models.ViewModels.BookEditor
 
     public class DraftDiffChapter
     {
-        public int                  ChapterNumber  { get; set; }
+        public int                  ChapterID      { get; set; }
+        public int                  ChapterNumber  { get; set; }    // 0 = unnumbered
         public string               ChapterTitle   { get; set; }
+        public bool                 IsDeleted      { get; set; }    // deleted in the editor; history still shown
+
+        /// <summary>"Chapter 3: Title", or just the title for an unnumbered chapter.</summary>
+        public string Heading =>
+            ChapterNumber > 0
+                ? "Chapter " + ChapterNumber + (string.IsNullOrEmpty(ChapterTitle) ? "" : ": " + ChapterTitle)
+                : (string.IsNullOrEmpty(ChapterTitle) ? "Untitled" : ChapterTitle);
+
+        /// <summary>Short form for the chapter list: "Ch 3: Title", or the title; "(deleted)" when deleted.</summary>
+        public string NavLabel =>
+            (ChapterNumber > 0
+                ? "Ch " + ChapterNumber + (string.IsNullOrEmpty(ChapterTitle) ? "" : ": " + ChapterTitle)
+                : (string.IsNullOrEmpty(ChapterTitle) ? "Untitled" : ChapterTitle))
+            + (IsDeleted ? " (deleted)" : "");
         public List<DraftDiffRow>   Rows           { get; set; }
         public int                  AddedCount     { get; set; }
         public int                  RemovedCount   { get; set; }
@@ -81,10 +96,11 @@ namespace Seonyx.Web.Models.ViewModels.BookEditor
         public int                        TotalUnchanged { get; set; }
         public List<int>                  AvailableDrafts { get; set; }
 
-        // Chapter pagination
-        public int  CurrentChapterNumber { get; set; }
-        public int? PrevChapterNumber    { get; set; }
-        public int? NextChapterNumber    { get; set; }
+        // Chapter pagination, by ChapterID: numbers repeat (unnumbered
+        // chapters are all 0) and change when chapters move.
+        public int  CurrentChapterID { get; set; }
+        public int? PrevChapterID    { get; set; }
+        public int? NextChapterID    { get; set; }
 
         public DraftDiffViewModel()
         {

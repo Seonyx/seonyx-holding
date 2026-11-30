@@ -203,6 +203,7 @@
     <Compile Include="Models\ViewModels\BookEditor\ExportViewModel.cs" />
     <Compile Include="Models\ViewModels\BookEditor\AudiobookConfigViewModel.cs" />
     <Compile Include="Models\ViewModels\BookEditor\OverlayStylesViewModel.cs" />
+    <Compile Include="Models\ViewModels\BookEditor\ChaptersViewModel.cs" />
     <Compile Include="Models\ViewModels\BookEditor\EpubConfigViewModel.cs" />
     <Compile Include="Models\ViewModels\BookEditor\CharacterViewModel.cs" />
     <Compile Include="Services\ChapterReviewOdtExporter.cs" />
@@ -217,6 +218,7 @@
     <Compile Include="Services\PlainTextRunBuilder.cs" />
     <Compile Include="Services\BreakKinds.cs" />
     <Compile Include="Services\BlankBookStarter.cs" />
+    <Compile Include="Services\ChapterService.cs" />
     <Compile Include="Services\ImportErrorText.cs" />
     <Compile Include="Services\ManuscriptText.cs" />
     <Compile Include="Services\OverlayStyles.cs" />
@@ -225,6 +227,7 @@
     <Compile Include="Services\InlineXmlRunConverter.cs" />
     <Compile Include="Services\RunsToMarkdownSerializer.cs" />
     <Compile Include="Controllers\BookProjectController.cs" />
+    <Compile Include="Controllers\ChapterController.cs" />
     <Compile Include="Controllers\FileUploadController.cs" />
     <Compile Include="Controllers\EditorController.cs" />
     <Compile Include="Controllers\CharacterController.cs" />
@@ -291,6 +294,7 @@
     <Content Include="Views\BookProject\Create.cshtml" />
     <Content Include="Views\BookProject\Edit.cshtml" />
     <Content Include="Views\BookProject\OverlayCss.cshtml" />
+    <Content Include="Views\Chapter\Index.cshtml" />
     <Content Include="Views\FileUpload\Index.cshtml" />
     <Content Include="Views\Editor\Index.cshtml" />
     <Content Include="Views\Editor\RepairRuns.cshtml" />

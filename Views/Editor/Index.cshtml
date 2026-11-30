@@ -228,6 +228,7 @@
                 });
             })();
         </script>
+        <a href="@Url.Action("Index", "Chapter", new { projectId = Model.BookProjectID })" class="btn btn-sm btn-secondary" title="Insert, move, number, delete and restore chapters">Chapters</a>
         <a href="@Url.Action("Index", "FileUpload", new { projectId = Model.BookProjectID })" class="btn btn-sm btn-secondary">Files</a>
         <a href="@Url.Action("Index", "Export", new { projectId = Model.BookProjectID })" class="btn btn-sm btn-secondary">Export</a>
     </div>

@@ -38,8 +38,8 @@ namespace Seonyx.Web.Controllers
                     CreatedDate = p.CreatedDate,
                     LastModifiedDate = p.LastModifiedDate,
                     IsActive = p.IsActive,
-                    TotalChapters = db.Chapters.Count(c => c.BookProjectID == p.BookProjectID),
-                    TotalParagraphs = db.Paragraphs.Count(pr => pr.Chapter.BookProjectID == p.BookProjectID),
+                    TotalChapters = db.Chapters.Count(c => c.BookProjectID == p.BookProjectID && c.DeletedDate == null),
+                    TotalParagraphs = db.Paragraphs.Count(pr => pr.Chapter.BookProjectID == p.BookProjectID && pr.Chapter.DeletedDate == null),
                     CurrentDraftNumber = p.CurrentDraftNumber
                 });
             }
@@ -313,7 +313,8 @@ namespace Seonyx.Web.Controllers
             // Grouped in memory without regard to case, as SQL Server's
             // collation and the CSS class name both ignore case.
             var uses = db.ParagraphRuns
-                .Where(r => r.OverlayType != null && r.Paragraph.Chapter.BookProjectID == project.BookProjectID)
+                .Where(r => r.OverlayType != null && r.Paragraph.Chapter.BookProjectID == project.BookProjectID
+                         && r.Paragraph.Chapter.DeletedDate == null)
                 .Select(r => new
                 {
                     r.OverlayType,

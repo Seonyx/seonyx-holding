@@ -30,10 +30,7 @@ namespace Seonyx.Web.Services
             if (project == null)
                 throw new ArgumentException("Project not found: " + bookProjectId);
 
-            var chapters = db.Chapters
-                .Where(c => c.BookProjectID == bookProjectId)
-                .OrderBy(c => c.SortOrder)
-                .ToList();
+            var chapters = ChapterService.LiveInOrder(db, bookProjectId);
 
             // Build chapter file metadata first (needed by config.json)
             var chapterFiles = new List<ChapterFileRef>();

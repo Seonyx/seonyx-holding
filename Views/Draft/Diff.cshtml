@@ -2,7 +2,7 @@
 @{
     Layout = "~/Views/Shared/_AdminLayout.cshtml";
     ViewBag.Title = "Draft Compare - " + Model.ProjectName;
-    var current = Model.Chapters.FirstOrDefault(c => c.ChapterNumber == Model.CurrentChapterNumber);
+    var current = Model.Chapters.FirstOrDefault(c => c.ChapterID == Model.CurrentChapterID);
 }
 
 @section Styles {
@@ -59,9 +59,9 @@ else
 {
     @* Chapter navigation bar *@
     <div class="diff-chapter-nav">
-        @if (Model.PrevChapterNumber.HasValue)
+        @if (Model.PrevChapterID.HasValue)
         {
-            <a href="@Url.Action("Diff", "Draft", new { projectId = Model.BookProjectID, draftA = Model.DraftA, draftB = Model.DraftB, chapter = Model.PrevChapterNumber.Value })"
+            <a href="@Url.Action("Diff", "Draft", new { projectId = Model.BookProjectID, draftA = Model.DraftA, draftB = Model.DraftB, chapterId = Model.PrevChapterID.Value })"
                class="btn btn-secondary diff-nav-btn">&larr; Prev</a>
         }
         else
@@ -73,8 +73,8 @@ else
                 onchange="window.location=this.value">
             @foreach (var ch in Model.Chapters)
             {
-                var url = Url.Action("Diff", "Draft", new { projectId = Model.BookProjectID, draftA = Model.DraftA, draftB = Model.DraftB, chapter = ch.ChapterNumber });
-                var label = "Ch " + ch.ChapterNumber + (string.IsNullOrEmpty(ch.ChapterTitle) ? "" : ": " + ch.ChapterTitle);
+                var url = Url.Action("Diff", "Draft", new { projectId = Model.BookProjectID, draftA = Model.DraftA, draftB = Model.DraftB, chapterId = ch.ChapterID });
+                var label = ch.NavLabel;
                 if (ch.HasChanges)
                 {
                     label += " (" + (ch.AddedCount > 0 ? "+" + ch.AddedCount : "") + (ch.RemovedCount > 0 ? " -" + ch.RemovedCount : "") + (ch.ModifiedCount > 0 ? " ~" + ch.ModifiedCount : "") + ")";
@@ -83,13 +83,13 @@ else
                 {
                     label += " - no changes";
                 }
-                <option value="@url" @(ch.ChapterNumber == Model.CurrentChapterNumber ? "selected" : "")>@label</option>
+                <option value="@url" @(ch.ChapterID == Model.CurrentChapterID ? "selected" : "")>@label</option>
             }
         </select>
 
-        @if (Model.NextChapterNumber.HasValue)
+        @if (Model.NextChapterID.HasValue)
         {
-            <a href="@Url.Action("Diff", "Draft", new { projectId = Model.BookProjectID, draftA = Model.DraftA, draftB = Model.DraftB, chapter = Model.NextChapterNumber.Value })"
+            <a href="@Url.Action("Diff", "Draft", new { projectId = Model.BookProjectID, draftA = Model.DraftA, draftB = Model.DraftB, chapterId = Model.NextChapterID.Value })"
                class="btn btn-secondary diff-nav-btn">Next &rarr;</a>
         }
         else
@@ -107,7 +107,7 @@ else
     {
         <div class="diff-chapter">
             <div class="diff-chapter-header">
-                <h2>Chapter @current.ChapterNumber@(string.IsNullOrEmpty(current.ChapterTitle) ? "" : ": " + current.ChapterTitle)</h2>
+                <h2>@current.Heading@(current.IsDeleted ? " (deleted in the editor)" : "")</h2>
                 <span class="diff-chapter-stats">
                     @if (current.AddedCount > 0)   { <span class="badge-added">@current.AddedCount added</span> }
                     @if (current.RemovedCount > 0)  { <span class="badge-removed">@current.RemovedCount removed</span> }
@@ -172,9 +172,9 @@ else
 
         @* Bottom navigation (mirrors top) *@
         <div class="diff-chapter-nav diff-chapter-nav-bottom">
-            @if (Model.PrevChapterNumber.HasValue)
+            @if (Model.PrevChapterID.HasValue)
             {
-                <a href="@Url.Action("Diff", "Draft", new { projectId = Model.BookProjectID, draftA = Model.DraftA, draftB = Model.DraftB, chapter = Model.PrevChapterNumber.Value })"
+                <a href="@Url.Action("Diff", "Draft", new { projectId = Model.BookProjectID, draftA = Model.DraftA, draftB = Model.DraftB, chapterId = Model.PrevChapterID.Value })"
                    class="btn btn-secondary diff-nav-btn">&larr; Prev</a>
             }
             else
@@ -185,8 +185,8 @@ else
                     onchange="window.location=this.value">
                 @foreach (var ch in Model.Chapters)
                 {
-                    var url2 = Url.Action("Diff", "Draft", new { projectId = Model.BookProjectID, draftA = Model.DraftA, draftB = Model.DraftB, chapter = ch.ChapterNumber });
-                    var label2 = "Ch " + ch.ChapterNumber + (string.IsNullOrEmpty(ch.ChapterTitle) ? "" : ": " + ch.ChapterTitle);
+                    var url2 = Url.Action("Diff", "Draft", new { projectId = Model.BookProjectID, draftA = Model.DraftA, draftB = Model.DraftB, chapterId = ch.ChapterID });
+                    var label2 = ch.NavLabel;
                     if (ch.HasChanges)
                     {
                         label2 += " (" + (ch.AddedCount > 0 ? "+" + ch.AddedCount : "") + (ch.RemovedCount > 0 ? " -" + ch.RemovedCount : "") + (ch.ModifiedCount > 0 ? " ~" + ch.ModifiedCount : "") + ")";
@@ -195,12 +195,12 @@ else
                     {
                         label2 += " - no changes";
                     }
-                    <option value="@url2" @(ch.ChapterNumber == Model.CurrentChapterNumber ? "selected" : "")>@label2</option>
+                    <option value="@url2" @(ch.ChapterID == Model.CurrentChapterID ? "selected" : "")>@label2</option>
                 }
             </select>
-            @if (Model.NextChapterNumber.HasValue)
+            @if (Model.NextChapterID.HasValue)
             {
-                <a href="@Url.Action("Diff", "Draft", new { projectId = Model.BookProjectID, draftA = Model.DraftA, draftB = Model.DraftB, chapter = Model.NextChapterNumber.Value })"
+                <a href="@Url.Action("Diff", "Draft", new { projectId = Model.BookProjectID, draftA = Model.DraftA, draftB = Model.DraftB, chapterId = Model.NextChapterID.Value })"
                    class="btn btn-secondary diff-nav-btn">Next &rarr;</a>
             }
             else

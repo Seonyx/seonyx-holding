@@ -39,10 +39,7 @@ namespace Seonyx.Web.Services
                 return result;
             }
 
-            var chapters = db.Chapters
-                .Where(c => c.BookProjectID == config.BookProjectID)
-                .OrderBy(c => c.SortOrder)
-                .ToList();
+            var chapters = ChapterService.LiveInOrder(db, config.BookProjectID);
 
             var bookUuid    = Guid.NewGuid().ToString();
             var hasCover    = coverImageBytes != null && coverImageBytes.Length > 0;
@@ -146,7 +143,9 @@ namespace Seonyx.Web.Services
             {
                 ChapterID      = ch.ChapterID,
                 ChapterNumber  = ch.ChapterNumber,
-                Title          = ch.ChapterTitle ?? string.Format("Chapter {0}", ch.ChapterNumber),
+                // Title only (heading and contents list); a blank title is
+                // "Chapter N", or "Untitled" for an unnumbered chapter.
+                Title          = ChapterService.CleanTitle(ch.ChapterTitle, ch.ChapterNumber),
                 FileName       = string.Format("ch{0:D3}.xhtml", fileIndex),
                 NavId          = string.Format("ch{0:D3}", fileIndex),
                 EpigraphFileName = string.Format("ch{0:D3}-epigraph.xhtml", fileIndex),

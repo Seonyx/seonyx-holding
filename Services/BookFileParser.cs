@@ -258,6 +258,21 @@ namespace Seonyx.Web.Services
             return string.Format("CH{0:D2}-{1}-{2}", chapterNumber, typeCode, new string(token));
         }
 
+        /// <summary>
+        /// A new pid whose prefix is the chapter's id (e.g. CH07-P-7K2Q9ZPL),
+        /// not its number: a chapter keeps its id when it moves, so its new
+        /// paragraphs keep the prefix of the chapter they belong to.
+        /// </summary>
+        public string GenerateUniqueID(string chapterId, string typeCode)
+        {
+            var prefix = Regex.Replace((chapterId ?? "").ToUpperInvariant(), "[^A-Z0-9]", "");
+            if (prefix.Length == 0) prefix = "CH00";
+            var token = new char[8];
+            for (int i = 0; i < 8; i++)
+                token[i] = _pidAlphabet[_rng.Next(_pidAlphabet.Length)];
+            return string.Format("{0}-{1}-{2}", prefix, typeCode, new string(token));
+        }
+
         public string ClassifyFile(string fileName)
         {
             var lower = fileName.ToLowerInvariant();

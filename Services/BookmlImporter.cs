@@ -285,20 +285,38 @@ namespace Seonyx.Web.Services
                         var chapterInfoEl  = chapterEl.Element(Ns + "chapterinfo");
                         var chapterTitle   = chapterInfoEl.Element(Ns + "title")?.Value ?? "";
 
+                        // An explicit <chapternumber>0</chapternumber> is an
+                        // unnumbered chapter (Prologue, Epilogue): our export
+                        // writes it so. Only a missing (or non-numeric) number
+                        // falls back to the digits in the chapter id -- an
+                        // unnumbered chapter made in the editor still has an id
+                        // like CH07.
                         int chapterNumber = 0;
+                        bool explicitNumber = false;
                         var chNumEl = chapterInfoEl.Element(Ns + "chapternumber");
                         if (chNumEl != null)
-                            int.TryParse(chNumEl.Value, out chapterNumber);
-                        if (chapterNumber == 0)
+                            explicitNumber = int.TryParse(chNumEl.Value.Trim(), out chapterNumber);
+                        if (!explicitNumber)
                             chapterNumber = ExtractNumberFromChapterId(comp.Id);
 
-                        // Find or create the Chapter row
+                        // Find or create the Chapter row. The id match includes
+                        // chapters deleted in the editor: the package has the
+                        // chapter, so it comes back. The number fallback only
+                        // matches live chapters.
                         var chapter = db.Chapters.FirstOrDefault(
                             c => c.BookProjectID == projectId && c.BookmlChapterId == chapterBookmlId);
 
+                        if (chapter != null && chapter.DeletedDate != null)
+                        {
+                            chapter.DeletedDate = null;
+                            result.Warnings.Add(string.Format(
+                                "Chapter {0} (\"{1}\") had been deleted in the editor; this package contains it, so it has been restored.",
+                                chapterBookmlId, chapter.ChapterTitle));
+                        }
+
                         if (chapter == null && chapterNumber > 0)
                             chapter = db.Chapters.FirstOrDefault(
-                                c => c.BookProjectID == projectId && c.ChapterNumber == chapterNumber);
+                                c => c.BookProjectID == projectId && c.ChapterNumber == chapterNumber && c.DeletedDate == null);
 
                         if (chapter == null)
                         {
@@ -314,7 +332,7 @@ namespace Seonyx.Web.Services
                         chapter.BookmlChapterId = chapterBookmlId;
                         chapter.SourceFileName  = Path.GetFileName(comp.ChapterPath);
                         chapter.SortOrder       = compIndex;
-                        if (chapterNumber > 0)
+                        if (chapterNumber > 0 || explicitNumber)
                             chapter.ChapterNumber = chapterNumber;
 
                         db.SaveChanges(); // Ensure ChapterID is set before FK use

@@ -8,8 +8,9 @@ namespace Seonyx.Web.Services
     /// Starts a book that a person writes in the editor, rather than one
     /// imported from BookML or text files: Draft 1 (in progress, human),
     /// Chapter 1 and one empty paragraph to type into. Also holds the
-    /// helpers the editor uses to add a chapter or an empty paragraph, so
-    /// every such paragraph is created the same way.
+    /// helper that creates an empty paragraph, so every such paragraph (the
+    /// editor's Insert, a new chapter) is created the same way. Chapter
+    /// structure is in ChapterService.
     /// </summary>
     public static class BlankBookStarter
     {
@@ -20,7 +21,7 @@ namespace Seonyx.Web.Services
         /// </summary>
         public static int Start(SeonyxContext db, BookProject project, string chapterTitle)
         {
-            if (db.Paragraphs.Any(p => p.Chapter.BookProjectID == project.BookProjectID))
+            if (db.Paragraphs.Any(p => p.Chapter.BookProjectID == project.BookProjectID && p.Chapter.DeletedDate == null))
                 throw new InvalidOperationException("This book already has text, so it can't be started from a blank page.");
 
             using (var tx = db.Database.BeginTransaction())
@@ -48,7 +49,7 @@ namespace Seonyx.Web.Services
                     // A project with chapters but no paragraphs (an import
                     // that made empty chapters) keeps them; the new chapter
                     // goes after them.
-                    var paragraphId = AddChapter(db, project, chapterTitle);
+                    var paragraphId = ChapterService.Insert(db, project, int.MaxValue, chapterTitle, true);
                     tx.Commit();
                     return paragraphId;
                 }
@@ -58,36 +59,6 @@ namespace Seonyx.Web.Services
                     throw;
                 }
             }
-        }
-
-        /// <summary>
-        /// Appends a chapter after the last one, with one empty paragraph,
-        /// and returns that paragraph's ID. Blank title becomes "Chapter N".
-        /// The caller owns any transaction.
-        /// </summary>
-        public static int AddChapter(SeonyxContext db, BookProject project, string title)
-        {
-            var existing = db.Chapters
-                .Where(c => c.BookProjectID == project.BookProjectID)
-                .Select(c => new { c.ChapterNumber, c.SortOrder })
-                .ToList();
-            int number = existing.Count == 0 ? 1 : existing.Max(c => c.ChapterNumber) + 1;
-            int sort   = existing.Count == 0 ? 1 : Math.Max(existing.Max(c => c.SortOrder) + 1, number);
-
-            var chapter = new Chapter
-            {
-                BookProjectID   = project.BookProjectID,
-                ChapterNumber   = number,
-                SortOrder       = sort,
-                ChapterTitle    = CleanTitle(title, number),
-                BookmlChapterId = "CH" + number.ToString("D2")
-            };
-            db.Chapters.Add(chapter);
-            project.LastModifiedDate = DateTime.Now;
-            db.SaveChanges();
-
-            var pid = new BookFileParser().GenerateUniqueID(number, "P");
-            return AddEmptyParagraph(db, chapter.ChapterID, 1, pid).ParagraphID;
         }
 
         /// <summary>
@@ -124,14 +95,6 @@ namespace Seonyx.Web.Services
             });
             db.SaveChanges();
             return paragraph;
-        }
-
-        /// <summary>Trimmed title, at most 500 characters (Chapter.ChapterTitle); blank becomes "Chapter N".</summary>
-        public static string CleanTitle(string title, int number)
-        {
-            var t = (title ?? "").Trim();
-            if (t.Length == 0) return "Chapter " + number;
-            return t.Length > 500 ? t.Substring(0, 500) : t;
         }
     }
 }

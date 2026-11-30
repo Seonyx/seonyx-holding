@@ -1,0 +1,217 @@
+@model Seonyx.Web.Models.ViewModels.BookEditor.ChaptersViewModel
+@{
+    Layout = "~/Views/Shared/_AdminLayout.cshtml";
+    ViewBag.Title = "Chapters - " + Model.ProjectName;
+    var last = Model.Chapters.Count;
+}
+
+@section Styles {
+    <link href="~/Content/css/book-editor.css" rel="stylesheet" />
+    <style>
+        .chap-intro { max-width: 60rem; color: #444; }
+        .chap-table td { vertical-align: middle; }
+        .chap-table form { display: inline; margin: 0; }
+        .chap-actions { white-space: nowrap; }
+        .chap-actions .btn { margin: 1px 0; }
+        .chap-id { color: #888; font-size: 0.8rem; }
+        .chap-unnumbered { color: #666; font-style: italic; }
+        .chap-move-input { width: 3.5rem; height: 28px; padding: 0 4px; }
+        .chap-newopts { margin: 0.5rem 0 1rem; }
+        .chap-newopts label { font-weight: normal; }
+        .chap-add { display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap; }
+        .chap-add input[type=text] { max-width: 24rem; }
+    </style>
+}
+
+<div class="page-header">
+    <h1>Chapters: @Model.ProjectName</h1>
+    <div class="page-header-actions">
+        <a href="@Url.Action("Index", "Editor", new { projectId = Model.BookProjectID })" class="btn btn-primary">Open Editor</a>
+        <a href="@Url.Action("Index", "BookProject")" class="btn btn-secondary">Back to Projects</a>
+    </div>
+</div>
+
+@if (TempData["Message"] != null)
+{
+    <div class="alert alert-success">@TempData["Message"]</div>
+}
+@if (TempData["Error"] != null)
+{
+    <div class="alert alert-danger">@TempData["Error"]</div>
+}
+
+<p class="chap-intro">
+    Chapter numbers follow the order: after a move, insert or delete, the numbered chapters are numbered 1, 2, 3... again.
+    Unnumbered chapters (a Prologue or Epilogue) show only their title. A deleted chapter keeps its text and can be restored.
+</p>
+
+<div class="chap-newopts">
+    <label><input type="checkbox" id="newNumbered" checked /> Chapters inserted from this list are numbered (untick for a Prologue or Epilogue)</label>
+</div>
+
+<table class="admin-table chap-table">
+    <thead>
+        <tr>
+            <th>#</th>
+            <th>Number</th>
+            <th>Title</th>
+            <th>Paragraphs</th>
+            <th>Move</th>
+            <th>Insert</th>
+            <th>Chapter</th>
+        </tr>
+    </thead>
+    <tbody>
+        @foreach (var ch in Model.Chapters)
+        {
+            <tr>
+                <td>@ch.Position</td>
+                <td>
+                    @if (ch.ChapterNumber > 0)
+                    {
+                        <span>Chapter @ch.ChapterNumber</span>
+                    }
+                    else
+                    {
+                        <span class="chap-unnumbered">unnumbered</span>
+                    }
+                </td>
+                <td>
+                    @if (ch.FirstParagraphID > 0)
+                    {
+                        <a href="@Url.Action("Index", "Editor", new { projectId = Model.BookProjectID, paragraphId = ch.FirstParagraphID })">@ch.Title</a>
+                    }
+                    else
+                    {
+                        <span>@ch.Title</span>
+                    }
+                    <div class="chap-id">id @ch.BookmlChapterId</div>
+                </td>
+                <td>@ch.ParagraphCount</td>
+                <td class="chap-actions">
+                    @using (Html.BeginForm("Move", "Chapter", new { projectId = Model.BookProjectID, chapterId = ch.ChapterID, position = ch.Position - 1 }, FormMethod.Post))
+                    {
+                        @Html.AntiForgeryToken()
+                        <button type="submit" class="btn btn-sm btn-secondary" title="Move up" @(ch.Position == 1 ? "disabled" : "")>Up</button>
+                    }
+                    @using (Html.BeginForm("Move", "Chapter", new { projectId = Model.BookProjectID, chapterId = ch.ChapterID, position = ch.Position + 1 }, FormMethod.Post))
+                    {
+                        @Html.AntiForgeryToken()
+                        <button type="submit" class="btn btn-sm btn-secondary" title="Move down" @(ch.Position == last ? "disabled" : "")>Down</button>
+                    }
+                    @using (Html.BeginForm("Move", "Chapter", new { projectId = Model.BookProjectID, chapterId = ch.ChapterID }, FormMethod.Post))
+                    {
+                        @Html.AntiForgeryToken()
+                        <input type="number" name="position" class="chap-move-input" min="1" max="@last" value="@ch.Position" title="Move to position" />
+                        <button type="submit" class="btn btn-sm btn-secondary">Move to</button>
+                    }
+                </td>
+                <td class="chap-actions">
+                    @using (Html.BeginForm("Insert", "Chapter", new { projectId = Model.BookProjectID, position = ch.Position }, FormMethod.Post, new { @class = "js-insert" }))
+                    {
+                        @Html.AntiForgeryToken()
+                        <input type="hidden" name="title" value="" />
+                        <input type="hidden" name="numbered" value="true" />
+                        <button type="submit" class="btn btn-sm btn-secondary" title="Insert a new chapter before this one">Before</button>
+                    }
+                    @using (Html.BeginForm("Insert", "Chapter", new { projectId = Model.BookProjectID, position = ch.Position + 1 }, FormMethod.Post, new { @class = "js-insert" }))
+                    {
+                        @Html.AntiForgeryToken()
+                        <input type="hidden" name="title" value="" />
+                        <input type="hidden" name="numbered" value="true" />
+                        <button type="submit" class="btn btn-sm btn-secondary" title="Insert a new chapter after this one">After</button>
+                    }
+                </td>
+                <td class="chap-actions">
+                    @using (Html.BeginForm("Rename", "Chapter", new { projectId = Model.BookProjectID, chapterId = ch.ChapterID }, FormMethod.Post, new { @class = "js-rename", data_current_title = ch.Title ?? "" }))
+                    {
+                        @Html.AntiForgeryToken()
+                        <input type="hidden" name="title" value="" />
+                        <button type="submit" class="btn btn-sm btn-secondary">Rename</button>
+                    }
+                    @using (Html.BeginForm("SetNumbered", "Chapter", new { projectId = Model.BookProjectID, chapterId = ch.ChapterID, numbered = ch.ChapterNumber <= 0 }, FormMethod.Post))
+                    {
+                        @Html.AntiForgeryToken()
+                        <button type="submit" class="btn btn-sm btn-secondary" title="@(ch.ChapterNumber > 0 ? "Make this an unnumbered chapter, e.g. a Prologue" : "Give this chapter a number")">@(ch.ChapterNumber > 0 ? "Unnumber" : "Number")</button>
+                    }
+                    @using (Html.BeginForm("Delete", "Chapter", new { projectId = Model.BookProjectID, chapterId = ch.ChapterID }, FormMethod.Post, new { onsubmit = "return confirm('Delete this chapter? Its text is kept and it can be restored from Deleted chapters.');" }))
+                    {
+                        @Html.AntiForgeryToken()
+                        <button type="submit" class="btn btn-sm btn-danger" @(last == 1 ? "disabled" : "") title="@(last == 1 ? "A book needs at least one chapter" : "Delete this chapter (it can be restored)")">Delete</button>
+                    }
+                </td>
+            </tr>
+        }
+    </tbody>
+</table>
+
+<h2>Add a chapter at the end</h2>
+@using (Html.BeginForm("Insert", "Chapter", new { projectId = Model.BookProjectID, position = last + 1 }, FormMethod.Post, new { @class = "admin-form chap-add" }))
+{
+    @Html.AntiForgeryToken()
+    <input type="text" name="title" class="form-control" maxlength="500" placeholder="Title (blank: Chapter N)" />
+    <label><input type="checkbox" name="numbered" value="true" checked /> Numbered</label>
+    <input type="hidden" name="numbered" value="false" />
+    <button type="submit" class="btn btn-primary">Add Chapter</button>
+}
+
+<h2>Deleted chapters (@Model.Deleted.Count)</h2>
+@if (Model.Deleted.Count == 0)
+{
+    <p class="empty-state">No deleted chapters.</p>
+}
+else
+{
+    <table class="admin-table chap-table">
+        <thead>
+            <tr>
+                <th>Title</th>
+                <th>Paragraphs</th>
+                <th>Deleted</th>
+                <th></th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var ch in Model.Deleted)
+            {
+                <tr>
+                    <td>@ch.Title <div class="chap-id">id @ch.BookmlChapterId</div></td>
+                    <td>@ch.ParagraphCount</td>
+                    <td>@(ch.DeletedDate.HasValue ? ch.DeletedDate.Value.ToString("MMM d, yyyy h:mm tt") : "")</td>
+                    <td>
+                        @using (Html.BeginForm("Restore", "Chapter", new { projectId = Model.BookProjectID, chapterId = ch.ChapterID }, FormMethod.Post))
+                        {
+                            @Html.AntiForgeryToken()
+                            <button type="submit" class="btn btn-sm btn-secondary" title="Restore at the end of the book">Restore</button>
+                        }
+                    </td>
+                </tr>
+            }
+        </tbody>
+    </table>
+}
+
+@section Scripts {
+    <script>
+        // Ask for a title before posting; Cancel posts nothing.
+        (function () {
+            var numbered = document.getElementById('newNumbered');
+            Array.prototype.forEach.call(document.querySelectorAll('form.js-insert'), function (form) {
+                form.addEventListener('submit', function (e) {
+                    var title = window.prompt('Title of the new chapter (blank: ' + (numbered.checked ? 'Chapter N' : 'Untitled') + '):', '');
+                    if (title === null) { e.preventDefault(); return; }
+                    form.querySelector('input[name=title]').value = title;
+                    form.querySelector('input[name=numbered]').value = numbered.checked ? 'true' : 'false';
+                });
+            });
+            Array.prototype.forEach.call(document.querySelectorAll('form.js-rename'), function (form) {
+                form.addEventListener('submit', function (e) {
+                    var current = form.getAttribute('data-current-title');
+                    var title = window.prompt('Chapter title:', current);
+                    if (title === null || title.trim() === '' || title === current) { e.preventDefault(); return; }
+                    form.querySelector('input[name=title]').value = title;
+                });
+            });
+        })();
+    </script>
+}

@@ -65,6 +65,10 @@ else
                             <button type="submit" class="btn btn-primary btn-sm" title="Start this book from a blank page: Draft 1, Chapter 1">Start Writing</button>
                         }
                     }
+                    @if (project.TotalChapters > 0)
+                    {
+                        <a href="@Url.Action("Index", "Chapter", new { projectId = project.BookProjectID })" class="btn btn-secondary btn-sm">Chapters</a>
+                    }
                     <a href="@Url.Action("Index", "FileUpload", new { projectId = project.BookProjectID })" class="btn btn-secondary btn-sm">Manage Files</a>
                     <a href="@Url.Action("Edit", new { id = project.BookProjectID })" class="btn btn-secondary btn-sm">Edit</a>
                     @if (project.TotalParagraphs > 0)

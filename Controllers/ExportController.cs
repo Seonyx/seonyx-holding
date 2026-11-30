@@ -32,10 +32,7 @@ namespace Seonyx.Web.Controllers
                 ProjectName = project.ProjectName
             };
 
-            var chapters = db.Chapters
-                .Where(c => c.BookProjectID == projectId)
-                .OrderBy(c => c.SortOrder)
-                .ToList();
+            var chapters = ChapterService.LiveInOrder(db, projectId);
 
             foreach (var ch in chapters)
             {
@@ -56,7 +53,7 @@ namespace Seonyx.Web.Controllers
             if (!IsAuthenticated()) return RedirectToAction("Login", "Admin");
 
             var chapter = db.Chapters.Find(chapterId);
-            if (chapter == null) return HttpNotFound();
+            if (chapter == null || chapter.DeletedDate != null) return HttpNotFound();
 
             var memoryStream = new MemoryStream();
             var exporter     = new BookmlExporter();
@@ -75,7 +72,7 @@ namespace Seonyx.Web.Controllers
             if (!IsAuthenticated()) return RedirectToAction("Login", "Admin");
 
             var chapter = db.Chapters.Find(chapterId);
-            if (chapter == null) return HttpNotFound();
+            if (chapter == null || chapter.DeletedDate != null) return HttpNotFound();
 
             var exporter = new ChapterReviewOdtExporter();
             string fileName;
@@ -91,20 +88,32 @@ namespace Seonyx.Web.Controllers
             var project = db.BookProjects.Find(projectId);
             if (project == null) return HttpNotFound();
 
-            var chapters = db.Chapters
-                .Where(c => c.BookProjectID == projectId)
-                .OrderBy(c => c.SortOrder)
-                .ToList();
+            var chapters = ChapterService.LiveInOrder(db, projectId);
 
             var memoryStream = new MemoryStream();
             using (var zip = new ZipArchive(memoryStream, ZipArchiveMode.Create, true))
             {
+                // Numbered chapters: chNN_slug.md. Unnumbered ones (Prologue,
+                // Epilogue): slug.md -- never ch00_ -- with -2, -3... when two
+                // share a slug. (The text importer ignores names without chNN_.)
+                var usedNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                 foreach (var chapter in chapters)
                 {
                     var slug = Slugify(chapter.ChapterTitle);
-                    var chNum = chapter.ChapterNumber.ToString("D2");
+                    string name;
+                    if (chapter.ChapterNumber > 0)
+                    {
+                        name = string.Format("ch{0}_{1}.md", chapter.ChapterNumber.ToString("D2"), slug);
+                    }
+                    else
+                    {
+                        name = slug + ".md";
+                        for (int n = 2; usedNames.Contains(name); n++)
+                            name = string.Format("{0}-{1}.md", slug, n);
+                    }
+                    usedNames.Add(name);
                     var chapterMd = GenerateCleanManuscript(chapter);
-                    AddTextEntry(zip, string.Format("ch{0}_{1}.md", chNum, slug), chapterMd);
+                    AddTextEntry(zip, name, chapterMd);
                 }
             }
 
@@ -389,7 +398,10 @@ namespace Seonyx.Web.Controllers
         private string GenerateCleanManuscript(Chapter chapter)
         {
             var sb = new StringBuilder();
-            sb.AppendLine(string.Format("# Chapter {0} — {1}", chapter.ChapterNumber, chapter.ChapterTitle));
+            if (chapter.ChapterNumber > 0)
+                sb.AppendLine(string.Format("# Chapter {0} — {1}", chapter.ChapterNumber, chapter.ChapterTitle));
+            else
+                sb.AppendLine("# " + ChapterService.CleanTitle(chapter.ChapterTitle, 0));
             sb.AppendLine();
 
             var paragraphs = db.Paragraphs

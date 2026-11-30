@@ -96,6 +96,12 @@ namespace Seonyx.Web
             );
 
             routes.MapRoute(
+                name: "BookEditorChapters",
+                url: "admin/bookeditor/chapters/{action}/{id}",
+                defaults: new { controller = "Chapter", action = "Index", id = UrlParameter.Optional }
+            );
+
+            routes.MapRoute(
                 name: "BookEditorCharacters",
                 url: "admin/bookeditor/characters/{action}/{id}",
                 defaults: new { controller = "Character", action = "Index", id = UrlParameter.Optional }

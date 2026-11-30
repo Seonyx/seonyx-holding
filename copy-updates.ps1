@@ -1,23 +1,22 @@
 # ============================================
-# Book editor: start a book from a blank page
+# Book editor: insert, move, number and delete chapters
 #
-# - Create Project now asks how to start: Blank page (Draft 1, Chapter 1,
-#   one empty paragraph, opens in the editor) or Import a draft (goes to
-#   the Files page). Author can be entered on the Create page.
-# - Projects with no text get a "Start Writing" button (project card and
-#   Files page).
-# - Editor: Add Chapter (appends after the last) and Rename Chapter. The
-#   only paragraph in a chapter can no longer be deleted.
-# - BookML re-import of a project that had no draft record no longer fails
-#   (empty draft author was rejected); import errors now name the entity
-#   and field when the database rejects something.
-# - Text-file import: a file of ordinary prose (no paragraph IDs) is added
-#   as new text instead of deleting the matching chapter; a file with IDs
-#   that match none of a chapter's paragraphs is skipped; imported files
-#   move to uploads/imported so they are not imported twice.
-# - Also included (from before): BookML import keeps a space that sits
-#   alone between two formatted pieces.
-# No database changes.
+# - New Chapters page (editor footer "Chapters", project card "Chapters"):
+#   insert a chapter before/after any chapter, move up/down/to a position,
+#   rename, numbered/unnumbered (Prologue, Epilogue), delete (recoverable)
+#   and restore. Numbers follow the order.
+# - A chapter's id (CH05) never changes or gets reused; new paragraphs take
+#   their chapter's id as their pid prefix.
+# - Deleted chapters are hidden from the editor, search and every export;
+#   draft history pages still show them.
+# - BookML export follows book order; <chapternumber>0</chapternumber> now
+#   imports as unnumbered; a package containing a deleted chapter restores
+#   it (import log says so).
+# - No "Chapter 0": unnumbered chapters show their title only (EPUB,
+#   manuscript, ODT, Diff/Analysis/Export lists).
+# - Draft Compare pages through chapters by chapter, not number.
+#
+# DATABASE CHANGE: Database\migrations\chapter-delete-unnumbered.sql
 # Run in PowerShell from any directory
 # ============================================
 
@@ -30,7 +29,7 @@ Write-Host "Log: $log"
 
 try {
 
-    Write-Host "Blank-page books - copy to Mort" -ForegroundColor Cyan
+    Write-Host "Chapters page - copy to Mort" -ForegroundColor Cyan
     Write-Host "From: $src" -ForegroundColor Gray
     Write-Host "To:   $dst" -ForegroundColor Gray
     Write-Host ""
@@ -45,8 +44,11 @@ try {
     # New files
     Write-Host "Copying new files..." -ForegroundColor Yellow
     $newFiles = @(
-        "Services\BlankBookStarter.cs",
-        "Services\ImportErrorText.cs"
+        "Controllers\ChapterController.cs",
+        "Database\migrations\chapter-delete-unnumbered.sql",
+        "Models\ViewModels\BookEditor\ChaptersViewModel.cs",
+        "Services\ChapterService.cs",
+        "Views\Chapter\Index.cshtml"
     )
     foreach ($f in $newFiles) {
         $destDir = Split-Path (Join-Path $dst $f) -Parent
@@ -59,20 +61,26 @@ try {
     Write-Host ""
     Write-Host "Updating modified files..." -ForegroundColor Yellow
     $modifiedFiles = @(
+        "App_Start\RouteConfig.cs",
         "Controllers\BookProjectController.cs",
+        "Controllers\DraftController.cs",
         "Controllers\EditorController.cs",
+        "Controllers\ExportController.cs",
         "Controllers\FileUploadController.cs",
-        "Models\Draft.cs",
-        "Models\ViewModels\BookEditor\BookProjectViewModel.cs",
-        "Models\ViewModels\BookEditor\FileUploadViewModel.cs",
+        "Models\Chapter.cs",
+        "Models\ViewModels\BookEditor\DraftDiffViewModel.cs",
+        "Services\AudiobookPackageBuilder.cs",
+        "Services\BlankBookStarter.cs",
         "Services\BookFileParser.cs",
         "Services\BookmlExporter.cs",
         "Services\BookmlImporter.cs",
-        "Services\InlineXmlRunConverter.cs",
-        "Views\BookProject\Create.cshtml",
+        "Services\ChapterReviewOdtExporter.cs",
+        "Services\EpubExporter.cs",
         "Views\BookProject\Index.cshtml",
-        "Views\FileUpload\Index.cshtml",
+        "Views\Draft\Analysis.cshtml",
+        "Views\Draft\Diff.cshtml",
         "Views\Editor\Index.cshtml",
+        "Views\Export\Index.cshtml",
         "Seonyx.csproj"
     )
     foreach ($f in $modifiedFiles) {
@@ -84,43 +92,55 @@ try {
 
     Write-Host ""
     Write-Host "============================================" -ForegroundColor Yellow
-    Write-Host "Post-copy steps (Mort only - nothing here touches production):" -ForegroundColor Yellow
+    Write-Host "Post-copy steps on Mort (local database only):" -ForegroundColor Yellow
     Write-Host "============================================" -ForegroundColor Yellow
     Write-Host ""
-    Write-Host "1. No DB changes. Seonyx.csproj changed: if Visual Studio asks, reload" -ForegroundColor White
-    Write-Host "   the project. Build and run (F5)." -ForegroundColor Gray
+    Write-Host "1. SSMS, local Seonyx database: open and run" -ForegroundColor White
+    Write-Host "   $dst\Database\migrations\chapter-delete-unnumbered.sql" -ForegroundColor Gray
+    Write-Host "   Read the Messages tab (steps 1-6) and the Results tab: it lists any" -ForegroundColor Gray
+    Write-Host "   ids it assigned and any pid-prefix clashes. If it says STOPPED" -ForegroundColor Gray
+    Write-Host "   (duplicate chapter ids), nothing changed: paste the Results to Claude." -ForegroundColor Gray
+    Write-Host "   Run it a second time: every step says already done / none." -ForegroundColor Gray
+    Write-Host "   A chapter that had no id (older text-file imports) now has one:" -ForegroundColor Gray
+    Write-Host "   SELECT ChapterID, ChapterNumber, BookmlChapterId FROM Chapters" -ForegroundColor Gray
     Write-Host ""
-    Write-Host "2. Book Editor > Create New Project: name 'Hello', author Steve, leave" -ForegroundColor White
-    Write-Host "   Blank page selected. The editor opens on Ch 1. Type 'Hello world - the" -ForegroundColor Gray
-    Write-Host "   end', Save, reload: still there. Manage Drafts shows Draft 1 in progress." -ForegroundColor Gray
+    Write-Host "2. Seonyx.csproj changed: reload if asked. Build and run (F5)." -ForegroundColor White
     Write-Host ""
-    Write-Host "3. Add Chapter (bottom bar), title 'The end': opens on its empty paragraph." -ForegroundColor White
-    Write-Host "   Rename Chapter works; the chapter dropdown lists both chapters." -ForegroundColor Gray
+    Write-Host "3. 'Hello' > editor > Chapters. Insert Before chapter 1, untick" -ForegroundColor White
+    Write-Host "   'numbered', title Prologue. Insert After chapter 1 (numbered)." -ForegroundColor Gray
+    Write-Host "   Numbers read 1, 2, 3; Prologue shows 'unnumbered'." -ForegroundColor Gray
     Write-Host ""
-    Write-Host "4. Delete on the only paragraph of a chapter: refused with a message." -ForegroundColor White
+    Write-Host "4. Up / Down / Move to: the editor's chapter dropdown and an EPUB" -ForegroundColor White
+    Write-Host "   export follow the new order and numbers." -ForegroundColor Gray
     Write-Host ""
-    Write-Host "5. In 'Hello', make a bold word, a space and an italic word side by side." -ForegroundColor White
-    Write-Host "   Export > BookML package. Create a new project with 'Import a draft'," -ForegroundColor Gray
-    Write-Host "   upload that zip, Import BookML Package: succeeds, and the bold/italic" -ForegroundColor Gray
-    Write-Host "   words still have their space between them." -ForegroundColor Gray
+    Write-Host "5. Delete a chapter: gone from the editor, search, EPUB and Manuscript" -ForegroundColor White
+    Write-Host "   export; the rest renumber. Restore it: back at the end with its" -ForegroundColor Gray
+    Write-Host "   text. On a one-chapter book, Delete is refused." -ForegroundColor Gray
     Write-Host ""
-    Write-Host "6. Export the test project whose re-import failed earlier and import it" -ForegroundColor White
-    Write-Host "   again into a new project: succeeds now. If anything else fails, the" -ForegroundColor Gray
-    Write-Host "   import log names the entity and field (e.g. Draft.Author: ...)." -ForegroundColor Gray
+    Write-Host "6. Prologue in exports: no number in the EPUB contents list or" -ForegroundColor White
+    Write-Host "   heading, nor in the audiobook package file names / CHAPTER_TITLE;" -ForegroundColor Gray
+    Write-Host "   Manuscript Only names it prologue.md with '# Prologue'." -ForegroundColor Gray
     Write-Host ""
-    Write-Host "7. A project with no text (e.g. one of the earlier test projects) shows" -ForegroundColor White
-    Write-Host "   Start Writing on its card and on its Files page." -ForegroundColor Gray
+    Write-Host "7. Export BookML, import into a new project: same order, numbers and" -ForegroundColor White
+    Write-Host "   unnumbered Prologue. Import it into 'Hello' again: no duplicates." -ForegroundColor Gray
     Write-Host ""
-    Write-Host "8. Text import into 'Hello' (Files page). Type some text in chapter 2" -ForegroundColor White
-    Write-Host "   and Save. Make ch02_more.md with two prose paragraphs separated by a" -ForegroundColor Gray
-    Write-Host "   blank line, upload it, Import: chapter 2 keeps your text and the two" -ForegroundColor Gray
-    Write-Host "   paragraphs follow it. The file is gone from the uploaded list (moved" -ForegroundColor Gray
-    Write-Host "   to uploads\imported), so it cannot be imported a second time." -ForegroundColor Gray
+    Write-Host "8. Compare Drafts on a book with two drafts: Prev / Next and the" -ForegroundColor White
+    Write-Host "   chapter list step through the chapters correctly." -ForegroundColor Gray
     Write-Host ""
-    Write-Host "9. Upload ch03_new.md (prose, one paragraph per line, no blank lines)," -ForegroundColor White
-    Write-Host "   Import: a new chapter 3 appears after chapter 2, one paragraph per line." -ForegroundColor Gray
-    Write-Host "   Add Chapter then importing ch04_x.md fills its empty first paragraph" -ForegroundColor Gray
-    Write-Host "   rather than leaving a blank one in front." -ForegroundColor Gray
+    Write-Host "9. Files page: importing ch02_x.md still adds to the chapter now" -ForegroundColor White
+    Write-Host "   numbered 2." -ForegroundColor Gray
+    Write-Host ""
+    Write-Host "============================================" -ForegroundColor Red
+    Write-Host "PRODUCTION - in this order, only after Mort passes:" -ForegroundColor Red
+    Write-Host "============================================" -ForegroundColor Red
+    Write-Host "  a. BACK UP the production database first (hosting control panel" -ForegroundColor White
+    Write-Host "     backup, or SSMS Tasks > Back Up / Generate Scripts with data)." -ForegroundColor Gray
+    Write-Host "  b. Run chapter-delete-unnumbered.sql against production in SSMS." -ForegroundColor White
+    Write-Host "     Check the Messages / Results as on Mort. If it says STOPPED," -ForegroundColor Gray
+    Write-Host "     do not push: paste the Results to Claude." -ForegroundColor Gray
+    Write-Host "  c. Then push main (git push origin main) to deploy." -ForegroundColor White
+    Write-Host "     The new code needs Chapters.DeletedDate: pushing before (b)" -ForegroundColor Gray
+    Write-Host "     breaks the book editor on the live site." -ForegroundColor Gray
     Write-Host ""
     Write-Host "Copy complete!" -ForegroundColor Green
 

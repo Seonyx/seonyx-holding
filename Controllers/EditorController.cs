@@ -23,19 +23,23 @@ namespace Seonyx.Web.Controllers
             if (project == null) return HttpNotFound();
 
             // If no paragraph specified, get the first one
-            Paragraph paragraph;
+            // (A paragraph in a deleted chapter is not shown: the first live
+            // paragraph opens instead.)
+            Paragraph paragraph = null;
             if (paragraphId.HasValue)
             {
                 paragraph = db.Paragraphs
                     .Include(p => p.Chapter)
-                    .FirstOrDefault(p => p.ParagraphID == paragraphId.Value && p.Chapter.BookProjectID == projectId);
+                    .FirstOrDefault(p => p.ParagraphID == paragraphId.Value && p.Chapter.BookProjectID == projectId
+                                      && p.Chapter.DeletedDate == null);
             }
-            else
+            if (paragraph == null)
             {
                 paragraph = db.Paragraphs
                     .Include(p => p.Chapter)
-                    .Where(p => p.Chapter.BookProjectID == projectId)
+                    .Where(p => p.Chapter.BookProjectID == projectId && p.Chapter.DeletedDate == null)
                     .OrderBy(p => p.Chapter.SortOrder)
+                    .ThenBy(p => p.ChapterID)
                     .ThenBy(p => p.OrdinalPosition)
                     .FirstOrDefault();
             }
@@ -232,7 +236,10 @@ namespace Seonyx.Web.Controllers
 
                     // Generate unique ID (B type code for a break)
                     bool isBreak = BreakKinds.IsBreak(paraType);
-                    var uniqueId = parser.GenerateUniqueID(current.Chapter.ChapterNumber, isBreak ? "B" : "P");
+                    // Prefix from the chapter's id, which stays with it when it moves.
+                    var uniqueId = string.IsNullOrEmpty(current.Chapter.BookmlChapterId)
+                        ? parser.GenerateUniqueID(current.Chapter.ChapterNumber, isBreak ? "B" : "P")
+                        : parser.GenerateUniqueID(current.Chapter.BookmlChapterId, isBreak ? "B" : "P");
 
                     // Insert new paragraph, with blank META and NOTE
                     var newParagraph = BlankBookStarter.AddEmptyParagraph(db, current.ChapterID, newOrdinal, uniqueId);
@@ -273,10 +280,9 @@ namespace Seonyx.Web.Controllers
             }
         }
 
-        // Appends a chapter (with one empty paragraph) after the last one and
-        // opens it. Inserting between chapters and reordering are not
-        // supported yet: renumbering would change the chapter ids BookML
-        // export and re-import match on.
+        // Appends a numbered chapter (with one empty paragraph) after the last
+        // one and opens it. Inserting elsewhere, moving, unnumbered chapters
+        // and deleting are on the Chapters page (ChapterController).
         [HttpPost]
         [ValidateAntiForgeryToken]
         public ActionResult AddChapter(int projectId, int currentParagraphId, string title)
@@ -290,7 +296,7 @@ namespace Seonyx.Web.Controllers
             {
                 try
                 {
-                    var paragraphId = BlankBookStarter.AddChapter(db, project, title);
+                    var paragraphId = ChapterService.Insert(db, project, int.MaxValue, title, true);
                     transaction.Commit();
                     return RedirectToAction("Index", new { projectId, paragraphId });
                 }
@@ -312,16 +318,13 @@ namespace Seonyx.Web.Controllers
             var chapter = db.Chapters.FirstOrDefault(c => c.ChapterID == chapterId && c.BookProjectID == projectId);
             if (chapter == null) return HttpNotFound();
 
-            if (string.IsNullOrWhiteSpace(title))
+            try
             {
-                TempData["Error"] = "A chapter title can't be empty.";
+                ChapterService.Rename(db, chapter, title);
             }
-            else
+            catch (InvalidOperationException ex)
             {
-                chapter.ChapterTitle = BlankBookStarter.CleanTitle(title, chapter.ChapterNumber);
-                var project = db.BookProjects.Find(projectId);
-                if (project != null) project.LastModifiedDate = DateTime.Now;
-                db.SaveChanges();
+                TempData["Error"] = ex.Message;
             }
             return RedirectToAction("Index", new { projectId, paragraphId = currentParagraphId });
         }
@@ -423,8 +426,9 @@ namespace Seonyx.Web.Controllers
                     {
                         // Chapter is now empty, go to first paragraph in project
                         var firstInProject = db.Paragraphs
-                            .Where(p => p.Chapter.BookProjectID == projectId)
+                            .Where(p => p.Chapter.BookProjectID == projectId && p.Chapter.DeletedDate == null)
                             .OrderBy(p => p.Chapter.SortOrder)
+                            .ThenBy(p => p.ChapterID)
                             .ThenBy(p => p.OrdinalPosition)
                             .FirstOrDefault();
 
@@ -490,10 +494,11 @@ namespace Seonyx.Web.Controllers
             if (int.TryParse(target, out pos))
             {
                 var allParagraphs = db.Paragraphs
-                    .Where(p => p.Chapter.BookProjectID == projectId)
-                    .Select(p => new { p.ParagraphID, SortOrder = p.Chapter.SortOrder, p.OrdinalPosition })
+                    .Where(p => p.Chapter.BookProjectID == projectId && p.Chapter.DeletedDate == null)
+                    .Select(p => new { p.ParagraphID, p.ChapterID, SortOrder = p.Chapter.SortOrder, p.OrdinalPosition })
                     .ToList()
                     .OrderBy(p => p.SortOrder)
+                    .ThenBy(p => p.ChapterID)
                     .ThenBy(p => p.OrdinalPosition)
                     .ToList();
 
@@ -507,7 +512,7 @@ namespace Seonyx.Web.Controllers
             // Otherwise: treat as UniqueID / PID
             var paragraph = db.Paragraphs
                 .Include(p => p.Chapter)
-                .FirstOrDefault(p => p.Chapter.BookProjectID == projectId && p.UniqueID == target);
+                .FirstOrDefault(p => p.Chapter.BookProjectID == projectId && p.Chapter.DeletedDate == null && p.UniqueID == target);
 
             if (paragraph != null)
                 return RedirectToAction("Index", new { projectId, paragraphId = paragraph.ParagraphID });
@@ -539,7 +544,8 @@ namespace Seonyx.Web.Controllers
 
             var types = db.ParagraphRuns
                 .Where(r => r.OverlayType != null
-                         && r.Paragraph.Chapter.BookProjectID == projectId)
+                         && r.Paragraph.Chapter.BookProjectID == projectId
+                         && r.Paragraph.Chapter.DeletedDate == null)
                 .Select(r => r.OverlayType)
                 .Distinct()
                 .OrderBy(t => t)
@@ -585,15 +591,17 @@ namespace Seonyx.Web.Controllers
         private int[] SearchParagraphIds(int projectId, string q, bool wholeWord)
         {
             var candidates = db.Paragraphs
-                .Where(p => p.Chapter.BookProjectID == projectId && p.ParagraphText.Contains(q))
+                .Where(p => p.Chapter.BookProjectID == projectId && p.Chapter.DeletedDate == null && p.ParagraphText.Contains(q))
                 .Select(p => new {
                     p.ParagraphID,
+                    p.ChapterID,
                     p.ParagraphText,
                     SortOrder = p.Chapter.SortOrder,
                     p.OrdinalPosition
                 })
                 .ToList()
                 .OrderBy(p => p.SortOrder)
+                .ThenBy(p => p.ChapterID)
                 .ThenBy(p => p.OrdinalPosition)
                 .ToList();
 
@@ -874,7 +882,7 @@ namespace Seonyx.Web.Controllers
 
             // Get all chapters ordered by number, with a ChapterID tiebreaker for stability.
             var chapters = db.Chapters
-                .Where(c => c.BookProjectID == project.BookProjectID)
+                .Where(c => c.BookProjectID == project.BookProjectID && c.DeletedDate == null)
                 .OrderBy(c => c.SortOrder)
                 .ThenBy(c => c.ChapterID)
                 .ToList();
@@ -884,10 +892,11 @@ namespace Seonyx.Web.Controllers
             // ordering bugs that affect ORDER BY translation in SQL.
             // SortOrder is set from the component index in book.xml, so the sort is stable.
             var allParagraphs = db.Paragraphs
-                .Where(p => p.Chapter.BookProjectID == project.BookProjectID)
+                .Where(p => p.Chapter.BookProjectID == project.BookProjectID && p.Chapter.DeletedDate == null)
                 .Select(p => new { p.ParagraphID, p.ChapterID, p.OrdinalPosition, SortOrder = p.Chapter.SortOrder })
                 .ToList()                          // ← bring into memory before sorting
                 .OrderBy(p => p.SortOrder)
+                .ThenBy(p => p.ChapterID)
                 .ThenBy(p => p.OrdinalPosition)
                 .ToList();
 

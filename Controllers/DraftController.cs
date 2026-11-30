@@ -17,8 +17,9 @@ namespace Seonyx.Web.Controllers
     {
         private readonly SeonyxContext db = new SeonyxContext();
 
-        // GET: admin/bookeditor/draft/diff?projectId=N[&draftA=1&draftB=2[&chapter=N]]
-        public ActionResult Diff(int projectId, int draftA = 0, int draftB = 0, int chapter = 0)
+        // GET: admin/bookeditor/draft/diff?projectId=N[&draftA=1&draftB=2[&chapterId=N]]
+        // Deleted chapters are included: this page shows the drafts' history.
+        public ActionResult Diff(int projectId, int draftA = 0, int draftB = 0, int chapterId = 0)
         {
             var project = db.BookProjects.Find(projectId);
             if (project == null)
@@ -50,7 +51,10 @@ namespace Seonyx.Web.Controllers
 
             var chapters = db.Chapters
                 .Where(c => c.BookProjectID == projectId)
-                .OrderBy(c => c.SortOrder)
+                .ToList()
+                .OrderBy(c => c.DeletedDate != null)
+                .ThenBy(c => c.SortOrder)
+                .ThenBy(c => c.ChapterID)
                 .ToList();
 
             var vm = new DraftDiffViewModel
@@ -129,6 +133,8 @@ namespace Seonyx.Web.Controllers
 
                 var chDiff = new DraftDiffChapter
                 {
+                    ChapterID      = chap.ChapterID,
+                    IsDeleted      = chap.DeletedDate != null,
                     ChapterNumber  = chap.ChapterNumber,
                     ChapterTitle   = chap.ChapterTitle,
                     Rows           = rows,
@@ -146,14 +152,14 @@ namespace Seonyx.Web.Controllers
             }
 
             // Chapter pagination: default to first chapter that has data
-            var chapterNumbers = vm.Chapters.Select(c => c.ChapterNumber).ToList();
-            if (chapter == 0 || !chapterNumbers.Contains(chapter))
-                chapter = chapterNumbers.FirstOrDefault();
+            var chapterIds = vm.Chapters.Select(c => c.ChapterID).ToList();
+            if (chapterId == 0 || !chapterIds.Contains(chapterId))
+                chapterId = chapterIds.FirstOrDefault();
 
-            var idx = chapterNumbers.IndexOf(chapter);
-            vm.CurrentChapterNumber = chapter;
-            vm.PrevChapterNumber    = idx > 0                          ? chapterNumbers[idx - 1] : (int?)null;
-            vm.NextChapterNumber    = idx < chapterNumbers.Count - 1   ? chapterNumbers[idx + 1] : (int?)null;
+            var idx = chapterIds.IndexOf(chapterId);
+            vm.CurrentChapterID = chapterId;
+            vm.PrevChapterID    = idx > 0                      ? chapterIds[idx - 1] : (int?)null;
+            vm.NextChapterID    = idx < chapterIds.Count - 1   ? chapterIds[idx + 1] : (int?)null;
 
             return View(vm);
         }

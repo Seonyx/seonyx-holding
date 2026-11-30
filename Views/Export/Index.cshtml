@@ -65,7 +65,7 @@
             @foreach (var ch in Model.Chapters)
             {
                 <tr>
-                    <td>@ch.ChapterNumber</td>
+                    <td>@(ch.ChapterNumber > 0 ? ch.ChapterNumber.ToString() : "-")</td>
                     <td>@ch.ChapterTitle</td>
                     <td>@ch.ParagraphCount</td>
                     <td>

@@ -29,7 +29,7 @@
             @foreach (var c in Model.Chapters)
             {
                 <option value="@c.ChapterID" @(c.ChapterID == Model.ChapterID ? "selected" : "")>
-                    Ch @c.ChapterNumber: @c.ChapterTitle
+                    @(c.ChapterNumber > 0 ? "Ch " + c.ChapterNumber + ": " : "")@c.ChapterTitle
                 </option>
             }
         </select>
