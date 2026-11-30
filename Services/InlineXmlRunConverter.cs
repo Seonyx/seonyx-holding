@@ -76,6 +76,42 @@ namespace Seonyx.Web.Services
             return runs;
         }
 
+        /// <summary>
+        /// True for a whitespace-only text node that contains a line break:
+        /// indentation added by a pretty-printer (our own BookML export
+        /// writes indented XML, which puts a newline before an inline element
+        /// that starts a paragraph), not part of the prose. A whitespace-only
+        /// node WITHOUT a line break -- the " " in
+        /// &lt;strong&gt;A&lt;/strong&gt; &lt;emph&gt;B&lt;/emph&gt; -- is a
+        /// real word space and must be kept. This only matters when the
+        /// document was loaded with LoadOptions.PreserveWhitespace; without
+        /// it the XML reader drops every whitespace-only node, real spaces
+        /// included.
+        /// </summary>
+        public static bool IsLayoutWhitespace(string text)
+        {
+            if (string.IsNullOrEmpty(text)) return false;
+            bool hasLineBreak = false;
+            foreach (char c in text)
+            {
+                if (!char.IsWhiteSpace(c)) return false;
+                if (c == '\n' || c == '\r') hasLineBreak = true;
+            }
+            return hasLineBreak;
+        }
+
+        /// <summary>
+        /// The element's text, skipping layout whitespace (see
+        /// IsLayoutWhitespace) -- the PreserveWhitespace-safe form of
+        /// XElement.Value.
+        /// </summary>
+        public static string TextOf(XElement el)
+        {
+            return string.Concat(el.DescendantNodes().OfType<XText>()
+                .Where(t => !IsLayoutWhitespace(t.Value))
+                .Select(t => t.Value));
+        }
+
         private class RunState
         {
             public bool IsEmph;
@@ -103,7 +139,7 @@ namespace Seonyx.Web.Services
             {
                 if (node is XText textNode)
                 {
-                    if (textNode.Value.Length == 0)
+                    if (textNode.Value.Length == 0 || IsLayoutWhitespace(textNode.Value))
                         continue;
 
                     runs.Add(new InlineRun

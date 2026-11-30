@@ -216,6 +216,8 @@
     <Compile Include="Services\ParagraphRunService.cs" />
     <Compile Include="Services\PlainTextRunBuilder.cs" />
     <Compile Include="Services\BreakKinds.cs" />
+    <Compile Include="Services\BlankBookStarter.cs" />
+    <Compile Include="Services\ImportErrorText.cs" />
     <Compile Include="Services\ManuscriptText.cs" />
     <Compile Include="Services\OverlayStyles.cs" />
     <Compile Include="Services\RunsToXhtml.cs" />

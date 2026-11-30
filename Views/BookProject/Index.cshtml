@@ -57,6 +57,14 @@ else
                     {
                         <a href="@Url.Action("Index", "Editor", new { projectId = project.BookProjectID })" class="btn btn-primary btn-sm">Open Editor</a>
                     }
+                    else
+                    {
+                        using (Html.BeginForm("StartBlank", "BookProject", new { id = project.BookProjectID }, FormMethod.Post, new { style = "display:inline" }))
+                        {
+                            @Html.AntiForgeryToken()
+                            <button type="submit" class="btn btn-primary btn-sm" title="Start this book from a blank page: Draft 1, Chapter 1">Start Writing</button>
+                        }
+                    }
                     <a href="@Url.Action("Index", "FileUpload", new { projectId = project.BookProjectID })" class="btn btn-secondary btn-sm">Manage Files</a>
                     <a href="@Url.Action("Edit", new { id = project.BookProjectID })" class="btn btn-secondary btn-sm">Edit</a>
                     @if (project.TotalParagraphs > 0)

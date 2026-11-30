@@ -42,7 +42,7 @@ namespace Seonyx.Web.Controllers
 
             if (paragraph == null)
             {
-                TempData["Error"] = "No paragraphs found. Import files first.";
+                TempData["Error"] = "This book has no text yet: start writing, or import a draft.";
                 return RedirectToAction("Index", "FileUpload", new { projectId });
             }
 
@@ -234,33 +234,8 @@ namespace Seonyx.Web.Controllers
                     bool isBreak = BreakKinds.IsBreak(paraType);
                     var uniqueId = parser.GenerateUniqueID(current.Chapter.ChapterNumber, isBreak ? "B" : "P");
 
-                    // Insert new paragraph
-                    var newParagraph = new Paragraph
-                    {
-                        ChapterID       = current.ChapterID,
-                        UniqueID        = uniqueId,
-                        OrdinalPosition = newOrdinal,
-                        ParagraphText   = "",
-                        CreatedDate     = DateTime.Now,
-                        LastModifiedDate = DateTime.Now
-                    };
-                    db.Paragraphs.Add(newParagraph);
-                    db.SaveChanges();
-
-                    // Create blank META and NOTE
-                    db.MetaNotes.Add(new MetaNote
-                    {
-                        ParagraphID = newParagraph.ParagraphID,
-                        UniqueID    = uniqueId,
-                        MetaText    = ""
-                    });
-                    db.EditNotes.Add(new EditNote
-                    {
-                        ParagraphID      = newParagraph.ParagraphID,
-                        UniqueID         = uniqueId,
-                        NoteText         = "",
-                        LastModifiedDate = DateTime.Now
-                    });
+                    // Insert new paragraph, with blank META and NOTE
+                    var newParagraph = BlankBookStarter.AddEmptyParagraph(db, current.ChapterID, newOrdinal, uniqueId);
 
                     // For non-normal types, create a ParagraphVersion so the type is persisted
                     if (paraType != "normal")
@@ -296,6 +271,59 @@ namespace Seonyx.Web.Controllers
                     return RedirectToAction("Index", new { projectId, paragraphId = currentParagraphId });
                 }
             }
+        }
+
+        // Appends a chapter (with one empty paragraph) after the last one and
+        // opens it. Inserting between chapters and reordering are not
+        // supported yet: renumbering would change the chapter ids BookML
+        // export and re-import match on.
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        public ActionResult AddChapter(int projectId, int currentParagraphId, string title)
+        {
+            if (!IsAuthenticated()) return RedirectToAction("Login", "Admin");
+
+            var project = db.BookProjects.Find(projectId);
+            if (project == null) return HttpNotFound();
+
+            using (var transaction = db.Database.BeginTransaction())
+            {
+                try
+                {
+                    var paragraphId = BlankBookStarter.AddChapter(db, project, title);
+                    transaction.Commit();
+                    return RedirectToAction("Index", new { projectId, paragraphId });
+                }
+                catch (Exception ex)
+                {
+                    transaction.Rollback();
+                    TempData["Error"] = "Failed to add chapter: " + ImportErrorText.Describe(ex);
+                    return RedirectToAction("Index", new { projectId, paragraphId = currentParagraphId });
+                }
+            }
+        }
+
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        public ActionResult RenameChapter(int projectId, int chapterId, int currentParagraphId, string title)
+        {
+            if (!IsAuthenticated()) return RedirectToAction("Login", "Admin");
+
+            var chapter = db.Chapters.FirstOrDefault(c => c.ChapterID == chapterId && c.BookProjectID == projectId);
+            if (chapter == null) return HttpNotFound();
+
+            if (string.IsNullOrWhiteSpace(title))
+            {
+                TempData["Error"] = "A chapter title can't be empty.";
+            }
+            else
+            {
+                chapter.ChapterTitle = BlankBookStarter.CleanTitle(title, chapter.ChapterNumber);
+                var project = db.BookProjects.Find(projectId);
+                if (project != null) project.LastModifiedDate = DateTime.Now;
+                db.SaveChanges();
+            }
+            return RedirectToAction("Index", new { projectId, paragraphId = currentParagraphId });
         }
 
         // A seq for a break inserted at newOrdinal that sorts between its
@@ -340,6 +368,14 @@ namespace Seonyx.Web.Controllers
 
             int chapterId = paragraph.ChapterID;
             int deletedOrdinal = paragraph.OrdinalPosition;
+
+            // A chapter is only reachable in the editor through its
+            // paragraphs, so its last one stays (clear the text instead).
+            if (!db.Paragraphs.Any(p => p.ChapterID == chapterId && p.ParagraphID != paragraphId))
+            {
+                TempData["Error"] = "A chapter needs at least one paragraph, so the only paragraph in a chapter can't be deleted.";
+                return RedirectToAction("Index", new { projectId, paragraphId });
+            }
 
             // Find where to navigate after deletion
             var nextParagraph = db.Paragraphs

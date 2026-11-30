@@ -88,6 +88,86 @@ namespace Seonyx.Web.Services
             return result;
         }
 
+        private static readonly string[] PlainMetaHeadings = { "## POV", "## Setting", "## Chapter purpose" };
+
+        /// <summary>
+        /// Ordinary prose -- a chapter file with no paragraph IDs, e.g. saved
+        /// from a word processor. Paragraphs are the blocks between blank
+        /// lines when the file has any blank lines (lines inside a block are
+        /// joined with a space, as Markdown does); otherwise each line is a
+        /// paragraph. The "# Chapter N - Title" heading, or a "# Title" first
+        /// line, gives the title and is not text; "## POV", "## Setting" and
+        /// "## Chapter purpose" headings with the lines under them (up to a
+        /// blank line) are chapter details, not text.
+        /// </summary>
+        public PlainChapterText ParsePlainText(string content)
+        {
+            var result = new PlainChapterText();
+            var lines = (content ?? "").TrimStart('\uFEFF').Replace("\r\n", "\n").Replace('\r', '\n').Split('\n');
+            var kept = new List<string>();
+            bool seenText = false;
+
+            for (int i = 0; i < lines.Length; i++)
+            {
+                var trimmed = lines[i].Trim();
+                var heading = ChapterHeading.Match(trimmed);
+                if (heading.Success)
+                {
+                    if (result.Title == null) result.Title = heading.Groups[1].Value.Trim();
+                    continue;
+                }
+                if (!seenText && trimmed.StartsWith("# "))
+                {
+                    if (result.Title == null) result.Title = trimmed.Substring(2).Trim();
+                    continue;
+                }
+
+                int which = Array.FindIndex(PlainMetaHeadings,
+                    h => string.Equals(trimmed, h, StringComparison.OrdinalIgnoreCase));
+                if (which >= 0)
+                {
+                    int j = i + 1;
+                    while (j < lines.Length && lines[j].Trim().Length == 0) j++;
+                    var body = new List<string>();
+                    while (j < lines.Length && lines[j].Trim().Length > 0 && !lines[j].TrimStart().StartsWith("#"))
+                    {
+                        body.Add(lines[j].Trim());
+                        j++;
+                    }
+                    var value = body.Count > 0 ? string.Join(" ", body) : null;
+                    if (which == 0) result.POV = value;
+                    else if (which == 1) result.Setting = value;
+                    else result.ChapterPurpose = value;
+                    i = j - 1;
+                    continue;
+                }
+
+                if (trimmed.Length > 0) seenText = true;
+                kept.Add(lines[i]);
+            }
+
+            var text = string.Join("\n", kept).Trim();
+            if (text.Length == 0) return result;
+
+            if (Regex.IsMatch(text, @"\n[ \t]*\n"))
+            {
+                foreach (var block in Regex.Split(text, @"\n(?:[ \t]*\n)+"))
+                {
+                    var joined = string.Join(" ", block.Split('\n').Select(l => l.Trim()).Where(l => l.Length > 0));
+                    if (joined.Length > 0) result.Paragraphs.Add(joined);
+                }
+            }
+            else
+            {
+                foreach (var line in text.Split('\n'))
+                {
+                    var t = line.Trim();
+                    if (t.Length > 0) result.Paragraphs.Add(t);
+                }
+            }
+            return result;
+        }
+
         public Dictionary<string, string> ParseMetaFile(string content)
         {
             var result = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -236,6 +316,20 @@ namespace Seonyx.Web.Services
         public ParsedChapter()
         {
             Paragraphs = new List<ParsedParagraph>();
+        }
+    }
+
+    public class PlainChapterText
+    {
+        public string Title { get; set; }
+        public string POV { get; set; }
+        public string Setting { get; set; }
+        public string ChapterPurpose { get; set; }
+        public List<string> Paragraphs { get; set; }
+
+        public PlainChapterText()
+        {
+            Paragraphs = new List<string>();
         }
     }
 

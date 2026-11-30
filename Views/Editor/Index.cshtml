@@ -200,6 +200,34 @@
             @Html.AntiForgeryToken()
             <button type="submit" class="btn btn-sm btn-danger" title="Delete paragraph (Ctrl+D)">Delete</button>
         @{Html.EndForm();}
+        @{Html.BeginForm("AddChapter", "Editor", new { projectId = Model.BookProjectID, currentParagraphId = Model.ParagraphID }, FormMethod.Post, new { style = "display:inline", id = "formAddChapter", data_next_number = (Model.ChapterList.Count == 0 ? 1 : Model.ChapterList.Max(c => c.ChapterNumber) + 1) });}
+            @Html.AntiForgeryToken()
+            <input type="hidden" name="title" id="addChapterTitle" value="" />
+            <button type="submit" class="btn btn-sm btn-secondary" title="Add a new chapter after the last one">Add Chapter</button>
+        @{Html.EndForm();}
+        @{Html.BeginForm("RenameChapter", "Editor", new { projectId = Model.BookProjectID, chapterId = Model.ChapterID, currentParagraphId = Model.ParagraphID }, FormMethod.Post, new { style = "display:inline", id = "formRenameChapter", data_current_title = Model.ChapterTitle ?? "" });}
+            @Html.AntiForgeryToken()
+            <input type="hidden" name="title" id="renameChapterTitle" value="" />
+            <button type="submit" class="btn btn-sm btn-secondary" title="Rename this chapter">Rename Chapter</button>
+        @{Html.EndForm();}
+        <script>
+            // Ask for the chapter title before posting; Cancel posts nothing.
+            (function () {
+                var add = document.getElementById('formAddChapter');
+                add.addEventListener('submit', function (e) {
+                    var title = window.prompt('Title of the new chapter:', 'Chapter ' + add.getAttribute('data-next-number'));
+                    if (title === null) { e.preventDefault(); return; }
+                    document.getElementById('addChapterTitle').value = title;
+                });
+                var ren = document.getElementById('formRenameChapter');
+                ren.addEventListener('submit', function (e) {
+                    var current = ren.getAttribute('data-current-title');
+                    var title = window.prompt('Chapter title:', current);
+                    if (title === null || title.trim() === '' || title === current) { e.preventDefault(); return; }
+                    document.getElementById('renameChapterTitle').value = title;
+                });
+            })();
+        </script>
         <a href="@Url.Action("Index", "FileUpload", new { projectId = Model.BookProjectID })" class="btn btn-sm btn-secondary">Files</a>
         <a href="@Url.Action("Index", "Export", new { projectId = Model.BookProjectID })" class="btn btn-sm btn-secondary">Export</a>
     </div>

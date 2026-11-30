@@ -67,7 +67,8 @@ namespace Seonyx.Web.Controllers
             {
                 BookProjectID  = project.BookProjectID,
                 ProjectName    = project.ProjectName,
-                CoverImagePath = project.CoverImagePath
+                CoverImagePath = project.CoverImagePath,
+                HasParagraphs  = db.Paragraphs.Any(p => p.Chapter.BookProjectID == project.BookProjectID)
             };
 
             // List legacy text uploads
@@ -301,7 +302,7 @@ namespace Seonyx.Web.Controllers
                 catch (Exception ex)
                 {
                     state.Success = false;
-                    state.Message = "Import failed: " + ex.Message;
+                    state.Message = "Import failed: " + ImportErrorText.Describe(ex);
                 }
                 finally
                 {
@@ -402,8 +403,9 @@ namespace Seonyx.Web.Controllers
                 try
                 {
                     var warnings = new List<string>();
-                    int added = 0, updated = 0, unchanged = 0, removed = 0, chaptersProcessed = 0;
+                    int added = 0, updated = 0, unchanged = 0, removed = 0, chaptersProcessed = 0, plainFiles = 0;
                     var runService = new ParagraphRunService();
+                    var importedFiles = new List<FileInfo>();
 
                     foreach (var chapterFile in chapterFiles)
                     {
@@ -436,6 +438,33 @@ namespace Seonyx.Web.Controllers
                         if (matchingNotes != null)
                             notesDict = parser.ParseNotesFile(System.IO.File.ReadAllText(matchingNotes.FullName));
 
+                        if (parsed.Paragraphs.Count == 0)
+                        {
+                            // No paragraph IDs: ordinary prose. It can't be
+                            // matched to existing paragraphs, so it is added as
+                            // new text and nothing is removed. (Treated as an
+                            // ID file, it used to delete the whole chapter.)
+                            var plain = parser.ParsePlainText(content);
+                            if (plain.Paragraphs.Count == 0)
+                            {
+                                warnings.Add(string.Format("\"{0}\" has no text. Skipped.", chapterFile.Name));
+                                continue;
+                            }
+                            if (matchingMeta != null || matchingNotes != null)
+                            {
+                                warnings.Add(string.Format(
+                                    "Chapter {0}: META/notes files were ignored, because \"{1}\" has no paragraph IDs to match them to.",
+                                    chapterNum, chapterFile.Name));
+                            }
+                            added += AddPlainTextChapter(projectId, chapterNum, parsed, plain, runService, warnings);
+                            plainFiles++;
+                            chaptersProcessed++;
+                            importedFiles.Add(chapterFile);
+                            if (matchingMeta != null) importedFiles.Add(matchingMeta);
+                            if (matchingNotes != null) importedFiles.Add(matchingNotes);
+                            continue;
+                        }
+
                         var existingChapter = db.Chapters.FirstOrDefault(
                             c => c.BookProjectID == projectId && c.ChapterNumber == chapterNum);
 
@@ -445,6 +474,8 @@ namespace Seonyx.Web.Controllers
                             {
                                 BookProjectID  = projectId,
                                 ChapterNumber  = parsed.ChapterNumber,
+                                SortOrder      = parsed.ChapterNumber,
+                                BookmlChapterId = "CH" + parsed.ChapterNumber.ToString("D2"),
                                 ChapterTitle   = parsed.ChapterTitle,
                                 POV            = parsed.POV,
                                 Setting        = parsed.Setting,
@@ -482,6 +513,23 @@ namespace Seonyx.Web.Controllers
                         }
                         else
                         {
+                            // A re-import of this chapter shares paragraph IDs
+                            // with it. A file that shares none (wrong file, or
+                            // wrong number in its name) would delete the whole
+                            // chapter, so it is skipped instead.
+                            var fileIds = new HashSet<string>(parsed.Paragraphs.Select(p => p.UniqueID), StringComparer.OrdinalIgnoreCase);
+                            var chapterIds = db.Paragraphs
+                                .Where(p => p.ChapterID == existingChapter.ChapterID)
+                                .Select(p => p.UniqueID)
+                                .ToList();
+                            if (chapterIds.Count > 0 && !chapterIds.Any(id => fileIds.Contains(id)))
+                            {
+                                warnings.Add(string.Format(
+                                    "\"{0}\" was not imported: none of its paragraph IDs are in chapter {1}, so importing it would delete that chapter's text. Check the file and the chapter number in its name.",
+                                    chapterFile.Name, chapterNum));
+                                continue;
+                            }
+
                             if (!string.IsNullOrEmpty(parsed.ChapterTitle))   existingChapter.ChapterTitle   = parsed.ChapterTitle;
                             if (!string.IsNullOrEmpty(parsed.POV))            existingChapter.POV            = parsed.POV;
                             if (!string.IsNullOrEmpty(parsed.Setting))        existingChapter.Setting        = parsed.Setting;
@@ -577,6 +625,9 @@ namespace Seonyx.Web.Controllers
                         }
 
                         chaptersProcessed++;
+                        importedFiles.Add(chapterFile);
+                        if (matchingMeta != null) importedFiles.Add(matchingMeta);
+                        if (matchingNotes != null) importedFiles.Add(matchingNotes);
 
                         if (matchingMeta != null)
                         {
@@ -597,6 +648,15 @@ namespace Seonyx.Web.Controllers
                     if (unchanged > 0) parts.Add(string.Format("{0} paragraphs unchanged", unchanged));
                     if (removed > 0) parts.Add(string.Format("{0} paragraphs removed", removed));
                     var message = "Import complete: " + string.Join(", ", parts) + ".";
+                    if (plainFiles > 0)
+                        message += string.Format(" {0} file(s) had no paragraph IDs, so their text was added as new paragraphs.", plainFiles);
+
+                    // Imported files move out of uploads/, so the next import
+                    // only reads new uploads (re-reading an old file would
+                    // add its text again).
+                    var notMoved = MoveToImportedFolder(uploadsPath, importedFiles.Distinct().ToList());
+                    if (notMoved.Count > 0)
+                        warnings.Add("Imported, but could not be moved to uploads/imported (delete before the next import): " + string.Join(", ", notMoved));
 
                     // Write log entry
                     var legacyLog = new ImportLog
@@ -621,7 +681,7 @@ namespace Seonyx.Web.Controllers
                 catch (Exception ex)
                 {
                     transaction.Rollback();
-                    TempData["Error"] = "Import failed: " + ex.Message;
+                    TempData["Error"] = "Import failed: " + ImportErrorText.Describe(ex);
                 }
             }
 
@@ -631,6 +691,133 @@ namespace Seonyx.Web.Controllers
         // ====================================================================
         // Helpers
         // ====================================================================
+
+        /// <summary>
+        /// Adds a plain-prose chapter file's paragraphs as new text: a new
+        /// chapter if its number is new, otherwise after the chapter's last
+        /// paragraph (an existing chapter is never renamed and nothing is
+        /// removed). A chapter that holds only the one empty paragraph a
+        /// blank-page start or Add Chapter makes gets its first paragraph
+        /// filled instead of keeping an empty one in front. Returns the number
+        /// of paragraphs written.
+        /// </summary>
+        private int AddPlainTextChapter(int projectId, int chapterNum, ParsedChapter parsed, PlainChapterText plain,
+            ParagraphRunService runService, List<string> warnings)
+        {
+            var chapter = db.Chapters.FirstOrDefault(c => c.BookProjectID == projectId && c.ChapterNumber == chapterNum);
+            int ordinal = 1;
+            Paragraph reuse = null;
+
+            if (chapter == null)
+            {
+                chapter = new Chapter
+                {
+                    BookProjectID   = projectId,
+                    ChapterNumber   = chapterNum,
+                    SortOrder       = chapterNum,
+                    BookmlChapterId = "CH" + chapterNum.ToString("D2"),
+                    ChapterTitle    = BlankBookStarter.CleanTitle(plain.Title ?? parsed.ChapterTitle, chapterNum),
+                    POV             = Cap(plain.POV, 255),
+                    Setting         = Cap(plain.Setting, 500),
+                    ChapterPurpose  = plain.ChapterPurpose,
+                    SourceFileName  = Cap(parsed.SourceFileName, 255)
+                };
+                db.Chapters.Add(chapter);
+                db.SaveChanges();
+            }
+            else
+            {
+                var existing = db.Paragraphs
+                    .Where(p => p.ChapterID == chapter.ChapterID)
+                    .OrderBy(p => p.OrdinalPosition)
+                    .ToList();
+                if (existing.Count > 0)
+                    ordinal = existing[existing.Count - 1].OrdinalPosition + 1;
+
+                if (existing.Count == 1 && IsEmptyNormalParagraph(existing[0], chapter.ChapterID, runService))
+                {
+                    reuse   = existing[0];
+                    ordinal = reuse.OrdinalPosition;
+                }
+            }
+
+            int written = 0;
+            foreach (var text in plain.Paragraphs)
+            {
+                Paragraph paragraph;
+                if (reuse != null)
+                {
+                    paragraph = reuse;
+                    paragraph.OrdinalPosition = ordinal++;
+                    reuse = null;
+                }
+                else
+                {
+                    paragraph = BlankBookStarter.AddEmptyParagraph(db, chapter.ChapterID, ordinal++,
+                        parser.GenerateUniqueID(chapterNum, "P"));
+                }
+                paragraph.ParagraphText    = text;
+                paragraph.LastModifiedDate = DateTime.Now;
+                runService.SaveRunsFromPlainText(db, paragraph.ParagraphID, text, paragraph.UniqueID,
+                    PlainTextParsePolicy.Lenient, warnings);
+                written++;
+            }
+            db.SaveChanges();
+            return written;
+        }
+
+        // Empty text, no text in its runs, and not a typed paragraph (a scene
+        // break is an empty paragraph with a type, kept in ParagraphVersions).
+        private bool IsEmptyNormalParagraph(Paragraph p, int chapterId, ParagraphRunService runService)
+        {
+            if (PlainTextRunBuilder.HasText(p.ParagraphText)) return false;
+            if (runService.LoadRuns(db, p.ParagraphID).Any(r => PlainTextRunBuilder.HasText(r.RunText))) return false;
+            return !db.ParagraphVersions.Any(v => v.ChapterID == chapterId && v.Pid == p.UniqueID);
+        }
+
+        private static string Cap(string s, int max)
+        {
+            return s != null && s.Length > max ? s.Substring(0, max) : s;
+        }
+
+        /// <summary>
+        /// Moves files to uploads/imported/, adding a time stamp when a file of
+        /// that name is already there. Returns the names it could not move.
+        /// </summary>
+        private static List<string> MoveToImportedFolder(string uploadsPath, List<FileInfo> files)
+        {
+            var failed = new List<string>();
+            if (files.Count == 0) return failed;
+            var importedDir = Path.Combine(uploadsPath, "imported");
+            try
+            {
+                Directory.CreateDirectory(importedDir);
+            }
+            catch (Exception)
+            {
+                failed.AddRange(files.Select(f => f.Name));
+                return failed;
+            }
+
+            foreach (var f in files)
+            {
+                try
+                {
+                    var dest = Path.Combine(importedDir, f.Name);
+                    if (System.IO.File.Exists(dest))
+                    {
+                        dest = Path.Combine(importedDir, Path.GetFileNameWithoutExtension(f.Name)
+                            + "_" + DateTime.Now.ToString("yyyyMMdd-HHmmss") + f.Extension);
+                    }
+                    System.IO.File.Move(f.FullName, dest);
+                }
+                catch (Exception)
+                {
+                    failed.Add(f.Name);
+                }
+            }
+            return failed;
+        }
 
         /// <summary>
         /// Finds book.xml in {projectFolder}/bookml/ or one level deeper

@@ -26,6 +26,14 @@ namespace Seonyx.Web.Models.ViewModels.BookEditor
         public int TotalChapters { get; set; }
         public int TotalParagraphs { get; set; }
         public int CurrentDraftNumber { get; set; }
+
+        /// <summary>Create page: "blank" (write the book in the editor) or "import" (BookML package or text files).</summary>
+        public string StartWith { get; set; }
+
+        /// <summary>Create page, blank start: title of chapter 1 (blank becomes "Chapter 1").</summary>
+        [StringLength(500)]
+        [Display(Name = "First chapter title")]
+        public string FirstChapterTitle { get; set; }
     }
 
     public class BookProjectListViewModel

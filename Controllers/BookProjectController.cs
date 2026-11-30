@@ -86,6 +86,7 @@ namespace Seonyx.Web.Controllers
             var project = new BookProject
             {
                 ProjectName = model.ProjectName,
+                Author = string.IsNullOrWhiteSpace(model.Author) ? null : model.Author.Trim(),
                 FolderPath = projectPath,
                 CreatedDate = DateTime.Now,
                 LastModifiedDate = DateTime.Now,
@@ -95,8 +96,49 @@ namespace Seonyx.Web.Controllers
             db.BookProjects.Add(project);
             db.SaveChanges();
 
-            TempData["Message"] = string.Format("Project \"{0}\" created successfully.", model.ProjectName);
-            return RedirectToAction("Index");
+            // Import: the Files page, where the package or text files go.
+            if (model.StartWith == "import")
+            {
+                TempData["Message"] = string.Format("Project \"{0}\" created. Upload a BookML package or text files to import.", model.ProjectName);
+                return RedirectToAction("Index", "FileUpload", new { projectId = project.BookProjectID });
+            }
+
+            // Blank page (the default): Draft 1, Chapter 1 and an empty
+            // paragraph, opened in the editor.
+            try
+            {
+                var paragraphId = BlankBookStarter.Start(db, project, model.FirstChapterTitle);
+                return RedirectToAction("Index", "Editor", new { projectId = project.BookProjectID, paragraphId });
+            }
+            catch (Exception ex)
+            {
+                TempData["Error"] = string.Format("Project \"{0}\" was created, but its first page could not be set up: {1}",
+                    model.ProjectName, ImportErrorText.Describe(ex));
+                return RedirectToAction("Index");
+            }
+        }
+
+        // "Start writing" for a project that has no text yet (e.g. created
+        // for an import that never happened).
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        public ActionResult StartBlank(int id)
+        {
+            if (!IsAuthenticated()) return RedirectToAction("Login", "Admin");
+
+            var project = db.BookProjects.Find(id);
+            if (project == null) return HttpNotFound();
+
+            try
+            {
+                var paragraphId = BlankBookStarter.Start(db, project, null);
+                return RedirectToAction("Index", "Editor", new { projectId = project.BookProjectID, paragraphId });
+            }
+            catch (Exception ex)
+            {
+                TempData["Error"] = ex is InvalidOperationException ? ex.Message : ImportErrorText.Describe(ex);
+                return RedirectToAction("Index");
+            }
         }
 
         public ActionResult Edit(int id)

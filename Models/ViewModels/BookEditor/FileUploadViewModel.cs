@@ -13,6 +13,9 @@ namespace Seonyx.Web.Models.ViewModels.BookEditor
         public string ImportMessage { get; set; }
         public bool HasImportErrors { get; set; }
 
+        /// <summary>False for a book with no text yet: the page then offers "Start writing" as well as import.</summary>
+        public bool HasParagraphs { get; set; }
+
         // BookML package status
         public bool BookmlPackagePresent { get; set; }
         public string BookmlPackagePath { get; set; }

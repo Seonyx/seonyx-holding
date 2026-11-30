@@ -270,7 +270,12 @@ namespace Seonyx.Web.Services
                     for (int compIndex = 0; compIndex < components.Count; compIndex++)
                     {
                         var comp = components[compIndex];
-                        var chapterDoc = XDocument.Load(comp.ChapterPath);
+                        // PreserveWhitespace: otherwise the reader drops a
+                        // space that sits alone between two inline elements
+                        // (<strong>A:</strong> <emph>B</emph> imported as
+                        // "A:B"). Indentation is skipped when the paragraph
+                        // is read (InlineXmlRunConverter.IsLayoutWhitespace).
+                        var chapterDoc = XDocument.Load(comp.ChapterPath, LoadOptions.PreserveWhitespace);
                         var metaDoc    = XDocument.Load(comp.MetaPath);
                         var notesDoc   = XDocument.Load(comp.NotesPath);
 
@@ -515,9 +520,7 @@ namespace Seonyx.Web.Services
                 {
                     tx.Rollback();
                     result.Success = false;
-                    result.Errors.Add("Import failed: " + ex.Message);
-                    if (ex.InnerException != null)
-                        result.Errors.Add("Detail: " + ex.InnerException.Message);
+                    result.Errors.Add("Import failed: " + ImportErrorText.Describe(ex));
                 }
             }
 
@@ -742,7 +745,7 @@ namespace Seonyx.Web.Services
             var pid = paraEl.Attribute("pid")?.Value;
             if (string.IsNullOrEmpty(pid)) return null;
 
-            string flatText = paraEl.Value.Trim();
+            string flatText = InlineXmlRunConverter.TextOf(paraEl).Trim();
             bool hasInlineChildren = paraEl.Elements().Any(e =>
                 e.Name.LocalName == "emph" || e.Name.LocalName == "strong" ||
                 e.Name.LocalName == "smallcaps" || e.Name.LocalName == "overlay" ||

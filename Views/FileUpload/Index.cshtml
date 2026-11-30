@@ -26,11 +26,32 @@
     <div class="alert alert-danger">@Html.Raw(TempData["Error"])</div>
 }
 
+@if (!Model.HasParagraphs)
+{
+    <div class="file-upload-section">
+        <h2>Write It Here</h2>
+        <p class="form-help">
+            This book has no text yet. Start from a blank page (Draft 1, Chapter 1) and type it in the editor,
+            or import a draft below.
+        </p>
+        @using (Html.BeginForm("StartBlank", "BookProject", new { id = Model.BookProjectID }, FormMethod.Post, new { @class = "admin-form" }))
+        {
+            @Html.AntiForgeryToken()
+            <div class="form-actions">
+                <button type="submit" class="btn btn-primary">Start Writing</button>
+            </div>
+        }
+    </div>
+
+    <hr />
+}
+
 <div class="file-upload-section">
     <h2>Upload Files</h2>
     <p class="form-help">
         Upload a <strong>BookML .zip package</strong> (contains book.xml and chapter XML files),
-        or legacy chapter files (.md/.txt).
+        or chapter text files (.md/.txt) named like <code>ch02_title.md</code> -- the number in the name is the chapter.
+        A text file can be ordinary prose (paragraphs separated by blank lines, or one per line), or a file with paragraph IDs.
     </p>
 
     @using (Html.BeginForm("Upload", "FileUpload", new { projectId = Model.BookProjectID }, FormMethod.Post, new { enctype = "multipart/form-data", @class = "admin-form" }))
@@ -228,7 +249,7 @@
 
     @if (Model.ExistingFiles.Count == 0)
     {
-        <p class="empty-state">No legacy text files uploaded.</p>
+        <p class="empty-state">No text files waiting to be imported. Imported files are moved to the uploads/imported folder.</p>
     }
     else
     {
@@ -268,14 +289,18 @@
         <hr />
 
         <div class="file-list-section">
-            <h2>Import Legacy Text Files</h2>
+            <h2>Import Text Files</h2>
             <p class="form-help">
-                This will parse all uploaded chapter files and merge them into the database.
-                For each chapter: new paragraphs are added, existing paragraphs (matched by ID) are updated,
-                and paragraphs no longer in the file are removed. Other chapters are not affected.
+                <strong>Ordinary prose</strong> (no paragraph IDs) is added as new text: a new chapter if the number is new,
+                otherwise after the chapter's existing text. Nothing is removed.
             </p>
+            <p class="form-help">
+                <strong>Files with paragraph IDs</strong> (<code>[[ID]] text</code>) are merged: new paragraphs are added,
+                existing paragraphs (matched by ID) are updated, and paragraphs no longer in the file are removed.
+            </p>
+            <p class="form-help">Other chapters are not affected. Imported files move to the uploads/imported folder.</p>
 
-            @using (Html.BeginForm("ImportFiles", "FileUpload", new { projectId = Model.BookProjectID }, FormMethod.Post, new { @class = "admin-form", onsubmit = "return confirm('Import uploaded files? Existing chapters will be merged (new paragraphs added, matching ones updated, removed ones deleted).');" }))
+            @using (Html.BeginForm("ImportFiles", "FileUpload", new { projectId = Model.BookProjectID }, FormMethod.Post, new { @class = "admin-form", onsubmit = "return confirm('Import the uploaded files? Prose files add text; files with paragraph IDs replace the matching chapter (paragraphs missing from the file are deleted).');" }))
             {
                 @Html.AntiForgeryToken()
                 <div class="form-actions">

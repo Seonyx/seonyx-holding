@@ -26,7 +26,9 @@ namespace Seonyx.Web.Models
         [StringLength(10)]
         public string AuthorType { get; set; }       // human | ai
 
-        [Required]
+        // May be empty (a book started without an author name); the column
+        // is NOT NULL, so "" rather than null.
+        [Required(AllowEmptyStrings = true)]
         [StringLength(200)]
         public string Author { get; set; }
 

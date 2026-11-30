@@ -256,7 +256,7 @@ namespace Seonyx.Web.Services
                     new XAttribute("created",     exportDate.ToString("yyyy-MM-ddTHH:mm:ssZ")),
                     new XAttribute("based-on",    0),
                     new XAttribute("author-type", "human"),
-                    new XAttribute("author",      ""),
+                    new XAttribute("author",      project.Author ?? ""),
                     new XAttribute("label",       "Export")
                 ));
             }
