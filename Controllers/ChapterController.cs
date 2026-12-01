@@ -123,8 +123,9 @@ namespace Seonyx.Web.Controllers
         public ActionResult Restore(int projectId, int chapterId)
         {
             if (!IsAuthenticated()) return RedirectToAction("Login", "Admin");
-            if (Run(() => ChapterService.Restore(db, projectId, chapterId), "restore the chapter"))
-                TempData["Message"] = "Chapter restored at the end of the book.";
+            int position = 0;
+            if (Run(() => { position = ChapterService.Restore(db, projectId, chapterId); }, "restore the chapter"))
+                TempData["Message"] = "Chapter restored at position " + position + ".";
             return RedirectToAction("Index", new { projectId });
         }
 

@@ -42,7 +42,7 @@
 
 <p class="chap-intro">
     Chapter numbers follow the order: after a move, insert or delete, the numbered chapters are numbered 1, 2, 3... again.
-    Unnumbered chapters (a Prologue or Epilogue) show only their title. A deleted chapter keeps its text and can be restored.
+    Unnumbered chapters (a Prologue or Epilogue) show only their title. A deleted chapter keeps its text and can be restored; it goes back to the position it had when it was deleted.
 </p>
 
 <div class="chap-newopts">
@@ -182,7 +182,7 @@ else
                         @using (Html.BeginForm("Restore", "Chapter", new { projectId = Model.BookProjectID, chapterId = ch.ChapterID }, FormMethod.Post))
                         {
                             @Html.AntiForgeryToken()
-                            <button type="submit" class="btn btn-sm btn-secondary" title="Restore at the end of the book">Restore</button>
+                            <button type="submit" class="btn btn-sm btn-secondary" title="Restore at the position it had when it was deleted">Restore</button>
                         }
                     </td>
                 </tr>

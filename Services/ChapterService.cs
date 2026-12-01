@@ -206,19 +206,26 @@ namespace Seonyx.Web.Services
             db.SaveChanges();
         }
 
-        /// <summary>Brings a deleted chapter back, at the end of the book, and renumbers.</summary>
-        public static void Restore(SeonyxContext db, int projectId, int chapterId)
+        /// <summary>
+        /// Brings a deleted chapter back at the position it had when it was
+        /// deleted (Delete leaves its SortOrder untouched), or at the end if
+        /// the book is now shorter than that, and renumbers. Returns the
+        /// position it was restored at (1-based).
+        /// </summary>
+        public static int Restore(SeonyxContext db, int projectId, int chapterId)
         {
             var chapter = db.Chapters.FirstOrDefault(c => c.ChapterID == chapterId && c.BookProjectID == projectId);
             if (chapter == null || chapter.DeletedDate == null)
                 throw new InvalidOperationException("That chapter isn't a deleted chapter of this book.");
 
             var ordered = LiveInOrder(db, projectId);
+            int index = chapter.SortOrder >= 1 ? Math.Min(chapter.SortOrder - 1, ordered.Count) : ordered.Count;
             chapter.DeletedDate = null;
-            ordered.Add(chapter);
+            ordered.Insert(index, chapter);
             Renumber(ordered);
             Touch(db, projectId);
             db.SaveChanges();
+            return index + 1;
         }
 
         /// <summary>
