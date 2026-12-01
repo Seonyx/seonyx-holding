@@ -18,8 +18,10 @@ namespace Seonyx.Web.Models.ViewModels.BookEditor
         [Required(ErrorMessage = "Please select a draft.")]
         public int SelectedDraftNumber { get; set; }
 
-        // Read overlay text (HUD banners, sponsored alerts...) aloud, with a
-        // short pause before and after it. Off by default (Amendment 2, s.3).
+        // "Pause around overlays": overlay text (HUD banners, sponsored
+        // alerts...) is always in the chapter files on its own line; when
+        // this is on, it also gets a "## PAUSE" line before and after it.
+        // Off by default: plain text any TTS system can read.
         public bool IncludeOverlays { get; set; }
 
         public List<DraftOption> AvailableDrafts { get; set; }

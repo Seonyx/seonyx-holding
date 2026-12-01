@@ -193,8 +193,11 @@ namespace Seonyx.Web.Services
 
         // The lines of one paragraph in the chapter text file. Formatting is
         // dropped (Piper has no emphasis prosody); a line break starts a new
-        // line. Overlay text is skipped unless includeOverlays, in which case
-        // it gets its own line(s) between one pair of "## PAUSE" directives. The overlay
+        // line. Overlay text is never dropped: it always gets its own line(s),
+        // split from the prose at the overlay's boundaries. With
+        // includeOverlays ("Pause around overlays" on the export page) those
+        // lines also sit between one pair of "## PAUSE" directives; without
+        // it the file is plain text any TTS system can read. The overlay
         // TYPE is never consulted, so output cannot depend on it.
         private static List<string> ParagraphLines(IList<InlineRun> runs, bool includeOverlays)
         {
@@ -239,21 +242,14 @@ namespace Seonyx.Web.Services
                 }
                 overlayLines.Add(overlay.ToString());
 
-                if (!includeOverlays)
-                {
-                    // Keep a word boundary where the overlay was cut out.
-                    current.Append(' ');
-                    continue;
-                }
-
                 flush();
                 var spoken = overlayLines.Select(NormaliseText)
                     .Where(t => !string.IsNullOrEmpty(t)).ToList();
                 if (spoken.Count > 0)
                 {
-                    lines.Add("## PAUSE");
+                    if (includeOverlays) lines.Add("## PAUSE");
                     lines.AddRange(spoken);
-                    lines.Add("## PAUSE");
+                    if (includeOverlays) lines.Add("## PAUSE");
                 }
             }
             flush();
@@ -413,9 +409,11 @@ TROUBLESHOOTING
                 voice.Quality,
                 includeOverlays
                     ? "Overlay text (on-screen text such as HUD banners and sponsored alerts)" + Environment.NewLine +
-                      "  is INCLUDED: it is read aloud with a short pause before and after it."
+                      "  is read aloud on its own line, with a \"## PAUSE\" line before and after it."
                     : "Overlay text (on-screen text such as HUD banners and sponsored alerts)" + Environment.NewLine +
-                      "  is NOT read aloud. To include it, tick \"Include overlays\" when exporting.");
+                      "  is read aloud on its own line, with no pause markers, so the text files" + Environment.NewLine +
+                      "  are plain text any TTS system can read. To add \"## PAUSE\" lines around" + Environment.NewLine +
+                      "  it, tick \"Pause around overlays\" when exporting.");
         }
 
         // =====================================================================

@@ -97,12 +97,13 @@
         <div class="form-group">
             <label>
                 @Html.CheckBoxFor(m => m.IncludeOverlays)
-                Include overlays
+                Pause around overlays
             </label>
             <p class="voice-info">
-                Overlay text (on-screen text such as HUD banners and sponsored alerts) is
-                normally left out of the narration. Tick this to read it aloud, with a short
-                pause before and after it.
+                Overlay text (on-screen text such as HUD banners and sponsored alerts) is always
+                included, on its own line. Tick this to add a "## PAUSE" line before and after it
+                (for the bundled narration script). Leave it unticked for plain text that any
+                text-to-speech system can read.
             </p>
         </div>
     </div>

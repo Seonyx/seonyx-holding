@@ -1,12 +1,13 @@
 # ============================================
-# Chapters page fix: Restore puts a deleted chapter back where it was
+# Audiobook package: overlay text is never dropped
 #
-# - Restore now returns a chapter to the position it had when it was
-#   deleted (or the end, if the book is now shorter), instead of always
-#   the end. The message says which position.
+# - The export option "Include overlays" is now "Pause around overlays".
+#   Ticked: unchanged (overlay on its own line between ## PAUSE lines).
+#   Unticked: the overlay text is still there, on its own line, with no
+#   ## PAUSE lines - plain text any TTS system can read. Before, unticked
+#   cut the overlay text out.
 #
-# Follows the Chapters page change (commit 45f70a5), deployed and migrated
-# on production 2026-12-01. No database change in this fix.
+# No database change.
 # Run in PowerShell from any directory
 # ============================================
 
@@ -19,7 +20,7 @@ Write-Host "Log: $log"
 
 try {
 
-    Write-Host "Chapters page: restore position - copy to Mort" -ForegroundColor Cyan
+    Write-Host "Audiobook overlay text - copy to Mort" -ForegroundColor Cyan
     Write-Host "From: $src" -ForegroundColor Gray
     Write-Host "To:   $dst" -ForegroundColor Gray
     Write-Host ""
@@ -46,9 +47,9 @@ try {
     Write-Host ""
     Write-Host "Updating modified files..." -ForegroundColor Yellow
     $modifiedFiles = @(
-        "Controllers\ChapterController.cs",
-        "Services\ChapterService.cs",
-        "Views\Chapter\Index.cshtml"
+        "Models\ViewModels\BookEditor\AudiobookConfigViewModel.cs",
+        "Services\AudiobookPackageBuilder.cs",
+        "Views\Export\AudiobookConfig.cshtml"
     )
     foreach ($f in $modifiedFiles) {
         $destDir = Split-Path (Join-Path $dst $f) -Parent
@@ -64,13 +65,13 @@ try {
     Write-Host ""
     Write-Host "1. Build and run (F5). No database change." -ForegroundColor White
     Write-Host ""
-    Write-Host "2. 'Hello' > Chapters. Delete the chapter at position 3." -ForegroundColor White
-    Write-Host "   Restore it: the message says 'restored at position 3' and it is" -ForegroundColor Gray
-    Write-Host "   back at 3, with the numbers around it renumbered." -ForegroundColor Gray
+    Write-Host "2. Export > Audiobook package for the book with the AguaPure alert," -ForegroundColor White
+    Write-Host "   'Pause around overlays' UNticked. The paragraph is three lines:" -ForegroundColor Gray
+    Write-Host "   prose / SPONSORED ALERT... / prose, and no ## PAUSE anywhere." -ForegroundColor Gray
     Write-Host ""
-    Write-Host "3. Delete the last chapter, then delete one more, so the book is" -ForegroundColor White
-    Write-Host "   shorter. Restore the first one you deleted: it goes at the end." -ForegroundColor Gray
-    Write-Host "   Restore the other: back at its old position." -ForegroundColor Gray
+    Write-Host "3. Same export with 'Pause around overlays' ticked: as before, the" -ForegroundColor White
+    Write-Host "   alert line has a ## PAUSE line before and after it." -ForegroundColor Gray
+    Write-Host "   README.txt (OVERLAYS) describes whichever you chose." -ForegroundColor Gray
     Write-Host ""
     Write-Host "============================================" -ForegroundColor Red
     Write-Host "PRODUCTION - only after Mort passes and Claude has committed:" -ForegroundColor Red
