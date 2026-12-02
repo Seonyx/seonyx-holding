@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
@@ -10,6 +11,13 @@ using Seonyx.Web.Models;
 
 namespace Seonyx.Web.Services
 {
+    /// <summary>
+    /// The chapter review ODT: double-spaced, a [pid] label before each
+    /// paragraph, bold / italic / small caps kept, and overlays drawn as in
+    /// the EPUB from the project's overlay stylesheet (OverlayCssToOdt):
+    /// one span per overlay with the character style "Overlay" or
+    /// "Overlay-{type}". Black and white leaves out fills and text colour.
+    /// </summary>
     public class ChapterReviewOdtExporter
     {
         // OpenDocument namespace URIs
@@ -17,12 +25,22 @@ namespace Seonyx.Web.Services
         private static readonly XNamespace NsStyle    = "urn:oasis:names:tc:opendocument:xmlns:style:1.0";
         private static readonly XNamespace NsText     = "urn:oasis:names:tc:opendocument:xmlns:text:1.0";
         private static readonly XNamespace NsFo       = "urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0";
+        private static readonly XNamespace NsSvg      = "urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0";
         private static readonly XNamespace NsMeta     = "urn:oasis:names:tc:opendocument:xmlns:meta:1.0";
         private static readonly XNamespace NsDc       = "http://purl.org/dc/elements/1.1/";
         private static readonly XNamespace NsManifest = "urn:oasis:names:tc:opendocument:xmlns:manifest:1.0";
 
-        // Non-breaking space (U+00A0) separating PID label from paragraph text
+        // Non-breaking space separating the pid label from the paragraph text
         private const string Nbsp = " ";
+
+        /// <summary>One paragraph of the review: its label and its runs.</summary>
+        public class ReviewParagraph
+        {
+            public string Pid { get; set; }
+            /// <summary>A structural break: written as the scene-break symbol.</summary>
+            public bool IsBreak { get; set; }
+            public IList<InlineRun> Runs { get; set; }
+        }
 
         /// <summary>
         /// Exports a single chapter as a double-spaced ODT file for editorial review.
@@ -30,7 +48,7 @@ namespace Seonyx.Web.Services
         /// ParagraphVersions and used only as an identifier, never as an ordering key.
         /// </summary>
         /// <returns>Raw bytes of the .odt file.</returns>
-        public byte[] Export(SeonyxContext db, int chapterId, out string fileName)
+        public byte[] Export(SeonyxContext db, int chapterId, bool blackAndWhite, out string fileName)
         {
             var chapter = db.Chapters.Find(chapterId);
             if (chapter == null)
@@ -41,36 +59,61 @@ namespace Seonyx.Web.Services
             string chapterTitle = ChapterService.CleanTitle(chapter.ChapterTitle, chapter.ChapterNumber);
 
             // Load paragraphs in display order. OrdinalPosition is the sole ordering key.
-            // Do NOT sort by Pid — Pid is an identity label, not an ordinal.
+            // Do NOT sort by Pid - Pid is an identity label, not an ordinal.
             var paragraphs = db.Paragraphs
                 .Where(p => p.ChapterID == chapterId)
                 .OrderBy(p => p.OrdinalPosition)
                 .ToList();
 
-            // Build a Pid -> latest Pid lookup keyed by ParagraphVersion.Pid,
-            // which equals Paragraph.UniqueID (confirmed by BookmlExporter pattern).
-            // Used ONLY to look up the label for each paragraph; never iterated for output order.
-            var uniqueIdToPid = db.ParagraphVersions
+            // Latest version per pid (ParagraphVersion.Pid equals
+            // Paragraph.UniqueID). Used for the label and to spot breaks;
+            // never for output order.
+            var latest = db.ParagraphVersions
                 .Where(v => v.ChapterID == chapterId)
                 .ToList()
                 .GroupBy(v => v.Pid, StringComparer.OrdinalIgnoreCase)
-                .ToDictionary(
-                    g => g.Key,
-                    g => g.OrderByDescending(v => v.DraftNumber).First().Pid,
+                .ToDictionary(g => g.Key, g => g.OrderByDescending(v => v.DraftNumber).First(),
                     StringComparer.OrdinalIgnoreCase);
 
-            // Pids whose latest version is a structural break (see BreakKinds).
-            var breakPids = new System.Collections.Generic.HashSet<string>(
-                db.ParagraphVersions
-                    .Where(v => v.ChapterID == chapterId)
-                    .ToList()
-                    .GroupBy(v => v.Pid, StringComparer.OrdinalIgnoreCase)
-                    .Where(g => BreakKinds.IsBreak(g.OrderByDescending(v => v.DraftNumber).First().ParaType))
-                    .Select(g => g.Key),
-                StringComparer.OrdinalIgnoreCase);
+            var runs = ManuscriptText.RunsForParagraphs(db, paragraphs);
+            var review = paragraphs.Select(p =>
+            {
+                ParagraphVersion v;
+                latest.TryGetValue(p.UniqueID ?? "", out v);
+                return new ReviewParagraph
+                {
+                    Pid     = v != null ? v.Pid : p.UniqueID,
+                    IsBreak = v != null && BreakKinds.IsBreak(v.ParaType),
+                    Runs    = runs[p.ParagraphID]
+                };
+            }).ToList();
 
-            fileName = string.Format("{0}-{1}-review.odt",
-                Slugify(bookTitle), Slugify(chapterTitle));
+            // Every overlay type in the book's live chapters, so the style
+            // names are the same in every chapter's export.
+            int projectId = chapter.BookProjectID;
+            var types = db.ParagraphRuns
+                .Where(r => r.OverlayType != null && r.Paragraph.Chapter.BookProjectID == projectId
+                         && r.Paragraph.Chapter.DeletedDate == null)
+                .Select(r => r.OverlayType)
+                .Distinct()
+                .ToList()
+                .Concat(review.SelectMany(p => p.Runs).Select(r => r.OverlayType).Where(t => t != null))
+                .ToList();
+
+            string warning;
+            var css = OverlayStyles.LoadOrCreate(project != null ? project.FolderPath : null, out warning);
+
+            fileName = string.Format("{0}-{1}-review{2}.odt",
+                Slugify(bookTitle), Slugify(chapterTitle), blackAndWhite ? "-bw" : "");
+
+            return BuildOdt(bookTitle, chapterTitle, review, css, types, blackAndWhite, DateTime.UtcNow);
+        }
+
+        /// <summary>The .odt bytes from loaded data (no database access, so it can be tested on its own).</summary>
+        public static byte[] BuildOdt(string bookTitle, string chapterTitle, IList<ReviewParagraph> paragraphs,
+            string overlayCss, IEnumerable<string> overlayTypes, bool blackAndWhite, DateTime generatedUtc)
+        {
+            var overlay = OverlayCssToOdt.Build(overlayCss, overlayTypes, blackAndWhite);
 
             using (var ms = new MemoryStream())
             {
@@ -79,10 +122,9 @@ namespace Seonyx.Web.Services
                     // Rule: mimetype MUST be first entry, stored (not deflated), no extra fields.
                     WriteMimetype(zip);
                     WriteManifest(zip);
-                    WriteStyles(zip);
-                    WriteContent(zip, chapterTitle, paragraphs, uniqueIdToPid, breakPids,
-                        ManuscriptText.ForParagraphs(db, paragraphs, false));
-                    WriteMeta(zip, chapterTitle, bookTitle, DateTime.UtcNow);
+                    WriteStyles(zip, overlay);
+                    WriteContent(zip, chapterTitle, paragraphs);
+                    WriteMeta(zip, chapterTitle, bookTitle, generatedUtc);
                 }
                 return ms.ToArray();
             }
@@ -121,8 +163,15 @@ namespace Seonyx.Web.Services
             WriteXmlEntry(zip, "META-INF/manifest.xml", doc);
         }
 
-        private static void WriteStyles(ZipArchive zip)
+        private static void WriteStyles(ZipArchive zip, OverlayCssToOdt.Result overlay)
         {
+            var fontDecls = new XElement(NsOffice + "font-face-decls",
+                overlay.Fonts.Select(f => new XElement(NsStyle + "font-face",
+                    new XAttribute(NsStyle + "name", f.Name),
+                    new XAttribute(NsSvg + "font-family", f.Name.IndexOf(' ') >= 0 ? "'" + f.Name + "'" : f.Name),
+                    f.Generic != null ? new XAttribute(NsStyle + "font-family-generic", f.Generic) : null,
+                    f.FixedPitch ? new XAttribute(NsStyle + "font-pitch", "fixed") : null)));
+
             var doc = new XDocument(
                 new XDeclaration("1.0", "utf-8", null),
                 new XElement(NsOffice + "document-styles",
@@ -130,7 +179,10 @@ namespace Seonyx.Web.Services
                     new XAttribute(XNamespace.Xmlns + "style",  NsStyle.NamespaceName),
                     new XAttribute(XNamespace.Xmlns + "text",   NsText.NamespaceName),
                     new XAttribute(XNamespace.Xmlns + "fo",     NsFo.NamespaceName),
+                    new XAttribute(XNamespace.Xmlns + "svg",    NsSvg.NamespaceName),
                     new XAttribute(NsOffice + "version", "1.3"),
+
+                    fontDecls,
 
                     new XElement(NsOffice + "styles",
                         // Body paragraph style: double-spaced, first-line indent, no inter-para space
@@ -165,7 +217,11 @@ namespace Seonyx.Web.Services
                             new XElement(NsStyle + "text-properties",
                                 new XAttribute(NsFo + "font-family",  "Times New Roman"),
                                 new XAttribute(NsFo + "font-size",    "14pt"),
-                                new XAttribute(NsFo + "font-weight",  "bold")))
+                                new XAttribute(NsFo + "font-weight",  "bold"))),
+
+                        // Overlay character styles: the base first, then one per type.
+                        CharacterStyle(overlay.Base),
+                        overlay.Types.Select(CharacterStyle)
                     ),
 
                     new XElement(NsOffice + "automatic-styles",
@@ -180,6 +236,10 @@ namespace Seonyx.Web.Services
                                 new XAttribute(NsFo + "margin-right",  "1.5in")))
                     ),
 
+                    // Keep: besides the page layout, LibreOffice (24.2) ignores
+                    // style:parent-style-name on character styles in a
+                    // styles.xml that has no master-styles, so every
+                    // Overlay-{type} would lose the base "Overlay" look.
                     new XElement(NsOffice + "master-styles",
                         new XElement(NsStyle + "master-page",
                             new XAttribute(NsStyle + "name", "Standard"),
@@ -189,65 +249,165 @@ namespace Seonyx.Web.Services
             WriteXmlEntry(zip, "styles.xml", doc);
         }
 
-        // Text with a line break as text:line-break (a bare newline in ODT
-        // text is just whitespace).
-        private static object[] BodyNodes(string text)
+        private static XElement CharacterStyle(OverlayCssToOdt.OdtStyle s)
         {
-            var lines = (text ?? "").Split('\n');
-            var nodes = new System.Collections.Generic.List<object>();
-            for (int i = 0; i < lines.Length; i++)
-            {
-                if (i > 0) nodes.Add(new XElement(NsText + "line-break"));
-                nodes.Add(new XText(lines[i]));
-            }
-            return nodes.ToArray();
+            var el = new XElement(NsStyle + "style",
+                new XAttribute(NsStyle + "name", s.Name),
+                new XAttribute(NsStyle + "family", "text"));
+            if (s.ParentName != null)
+                el.Add(new XAttribute(NsStyle + "parent-style-name", s.ParentName));
+            if (s.Properties.Count > 0)
+                el.Add(new XElement(NsStyle + "text-properties",
+                    s.Properties.Select(kv => new XAttribute(Attr(kv.Key), kv.Value))));
+            return el;
         }
 
-        private static void WriteContent(ZipArchive zip, string chapterTitle,
-            System.Collections.Generic.List<Models.Paragraph> paragraphs,
-            System.Collections.Generic.Dictionary<string, string> uniqueIdToPid,
-            System.Collections.Generic.HashSet<string> breakPids,
-            System.Collections.Generic.Dictionary<int, string> texts)
+        // "fo:color" -> {fo namespace}color
+        private static XName Attr(string qualified)
         {
+            int colon = qualified.IndexOf(':');
+            var prefix = qualified.Substring(0, colon);
+            var local = qualified.Substring(colon + 1);
+            switch (prefix)
+            {
+                case "fo":    return NsFo + local;
+                case "style": return NsStyle + local;
+                default: throw new ArgumentException("Unknown ODT attribute prefix: " + qualified);
+            }
+        }
+
+        // ---------------------------------------------------------------
+        // content.xml
+        // ---------------------------------------------------------------
+
+        // Inner formatting: one automatic text style per combination used.
+        private const int Bold = 1, Italic = 2, SmallCaps = 4;
+
+        private static string FormatStyleName(int flags)
+        {
+            return "T" + flags;
+        }
+
+        private static void WriteContent(ZipArchive zip, string chapterTitle, IList<ReviewParagraph> paragraphs)
+        {
+            var usedFormats = new SortedSet<int>();
+
             var body = new XElement(NsOffice + "text",
                 new XElement(NsText + "p",
                     new XAttribute(NsText + "style-name", "ChapterTitle"),
                     new XText(chapterTitle ?? ""))
             );
 
-            // Iterate paragraphs in OrdinalPosition order (already sorted by the DB query).
-            // Pid is looked up by UniqueID for the label only — it is not used for ordering.
+            // Paragraphs in the order given (OrdinalPosition); the pid is a label only.
             foreach (var para in paragraphs)
             {
-                string pid;
-                if (!uniqueIdToPid.TryGetValue(para.UniqueID, out pid))
-                    pid = para.UniqueID;
-
-                string label = "[" + pid + "]";
-
                 var paraEl = new XElement(NsText + "p",
                     new XAttribute(NsText + "style-name", "ReviewBody"),
                     new XElement(NsText + "span",
                         new XAttribute(NsText + "style-name", "PidLabel"),
-                        new XText(label + Nbsp)),
-                    // From the runs, not ParagraphText (which leaves overlay text out)
-                    BodyNodes(breakPids.Contains(para.UniqueID ?? "")
-                        ? BreakKinds.SceneBreakSymbol
-                        : texts[para.ParagraphID])
-                );
+                        new XText("[" + para.Pid + "]" + Nbsp)));
+
+                if (para.IsBreak)
+                    paraEl.Add(new XText(BreakKinds.SceneBreakSymbol));
+                else
+                    paraEl.Add(InlineNodes(para.Runs ?? new List<InlineRun>(), usedFormats));
                 body.Add(paraEl);
             }
+
+            var automatic = new XElement(NsOffice + "automatic-styles",
+                usedFormats.Select(flags => new XElement(NsStyle + "style",
+                    new XAttribute(NsStyle + "name", FormatStyleName(flags)),
+                    new XAttribute(NsStyle + "family", "text"),
+                    new XElement(NsStyle + "text-properties",
+                        (flags & Bold) != 0 ? new XAttribute(NsFo + "font-weight", "bold") : null,
+                        (flags & Italic) != 0 ? new XAttribute(NsFo + "font-style", "italic") : null,
+                        (flags & SmallCaps) != 0 ? new XAttribute(NsFo + "font-variant", "small-caps") : null))));
 
             var doc = new XDocument(
                 new XDeclaration("1.0", "utf-8", null),
                 new XElement(NsOffice + "document-content",
                     new XAttribute(XNamespace.Xmlns + "office", NsOffice.NamespaceName),
+                    new XAttribute(XNamespace.Xmlns + "style",  NsStyle.NamespaceName),
                     new XAttribute(XNamespace.Xmlns + "text",   NsText.NamespaceName),
+                    new XAttribute(XNamespace.Xmlns + "fo",     NsFo.NamespaceName),
                     new XAttribute(NsOffice + "version", "1.3"),
+                    automatic,
                     new XElement(NsOffice + "body", body)
                 )
             );
             WriteXmlEntry(zip, "content.xml", doc);
+        }
+
+        // The runs of one paragraph. Each overlay is ONE outer span with its
+        // character style (adjacent runs of the same type, and a line break
+        // inside it, stay in that span, so its border is one box); bold /
+        // italic / small caps are inner spans.
+        private static List<object> InlineNodes(IList<InlineRun> runs, SortedSet<int> usedFormats)
+        {
+            var nodes = new List<object>();
+            int i = 0;
+            while (i < runs.Count)
+            {
+                var type = runs[i].OverlayType;
+                int start = i;
+                i++;
+                while (i < runs.Count && ManuscriptText.SameGroup(runs, i, type, OverlayCssToOdt.StyleNameFor)) i++;
+
+                var inner = FormattedNodes(runs, start, i, usedFormats);
+                if (type == null)
+                {
+                    nodes.AddRange(inner);
+                }
+                else if (inner.Count > 0)
+                {
+                    nodes.Add(new XElement(NsText + "span",
+                        new XAttribute(NsText + "style-name", OverlayCssToOdt.StyleNameFor(type)),
+                        inner));
+                }
+            }
+            return nodes;
+        }
+
+        // Text and line breaks, with adjacent runs of the same formatting in one span.
+        private static List<object> FormattedNodes(IList<InlineRun> runs, int from, int to, SortedSet<int> usedFormats)
+        {
+            var nodes = new List<object>();
+            var text = new StringBuilder();
+            int flags = 0;
+
+            Action flush = () =>
+            {
+                if (text.Length == 0) return;
+                if (flags == 0)
+                {
+                    nodes.Add(new XText(text.ToString()));
+                }
+                else
+                {
+                    usedFormats.Add(flags);
+                    nodes.Add(new XElement(NsText + "span",
+                        new XAttribute(NsText + "style-name", FormatStyleName(flags)),
+                        new XText(text.ToString())));
+                }
+                text.Clear();
+            };
+
+            for (int k = from; k < to; k++)
+            {
+                var r = runs[k];
+                if (r.IsBreak)
+                {
+                    flush();
+                    nodes.Add(new XElement(NsText + "line-break"));
+                    continue;
+                }
+                if (string.IsNullOrEmpty(r.Text)) continue;
+                int f = (r.IsStrong ? Bold : 0) | (r.IsEmph ? Italic : 0) | (r.IsSmallCaps ? SmallCaps : 0);
+                if (f != flags) { flush(); flags = f; }
+                text.Append(r.Text);
+            }
+            flush();
+            return nodes;
         }
 
         private static void WriteMeta(ZipArchive zip, string chapterTitle,
@@ -279,8 +439,7 @@ namespace Seonyx.Web.Services
             using (var writer = XmlWriter.Create(stream, new XmlWriterSettings
             {
                 Encoding    = new UTF8Encoding(false),
-                Indent      = true,
-                IndentChars = "  "
+                Indent      = false
             }))
             {
                 doc.Save(writer);

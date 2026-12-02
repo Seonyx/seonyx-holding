@@ -33,6 +33,13 @@ namespace Seonyx.Web.Services
         /// <summary>Text per ParagraphID for the given paragraphs (one query for their runs).</summary>
         public static Dictionary<int, string> ForParagraphs(SeonyxContext db, IList<Paragraph> paragraphs, bool markdown)
         {
+            return RunsForParagraphs(db, paragraphs)
+                .ToDictionary(kv => kv.Key, kv => Render(kv.Value, markdown));
+        }
+
+        /// <summary>The runs a reader should use, per ParagraphID (one query for all of them).</summary>
+        public static Dictionary<int, IList<InlineRun>> RunsForParagraphs(SeonyxContext db, IList<Paragraph> paragraphs)
+        {
             var ids = paragraphs.Select(p => p.ParagraphID).ToList();
             var runsById = db.ParagraphRuns
                 .Where(r => ids.Contains(r.ParagraphID))
@@ -40,14 +47,13 @@ namespace Seonyx.Web.Services
                 .GroupBy(r => r.ParagraphID)
                 .ToDictionary(g => g.Key, g => ParagraphRunService.ToInlineRuns(g.OrderBy(r => r.Seq)));
 
-            var result = new Dictionary<int, string>();
+            var result = new Dictionary<int, IList<InlineRun>>();
             foreach (var p in paragraphs)
             {
                 IList<InlineRun> stored;
                 if (!runsById.TryGetValue(p.ParagraphID, out stored)) stored = new List<InlineRun>();
                 string warning;
-                var runs = PlainTextRunBuilder.EffectiveRuns(p.ParagraphText, p.UniqueID, stored, out warning);
-                result[p.ParagraphID] = Render(runs, markdown);
+                result[p.ParagraphID] = PlainTextRunBuilder.EffectiveRuns(p.ParagraphText, p.UniqueID, stored, out warning);
             }
             return result;
         }
@@ -83,14 +89,30 @@ namespace Seonyx.Web.Services
         // next text run is in the same overlay, so the overlay stays whole.
         private static bool SameGroup(IList<InlineRun> runs, int i, string type)
         {
-            if (runs[i].OverlayType == type) return true;
+            return SameGroup(runs, i, type, t => t);
+        }
+
+        /// <summary>
+        /// The same rule with overlay types compared by key (the review ODT
+        /// passes the character-style name, so "HUD" next to "hud" stays one
+        /// overlay). key(null) must be null.
+        /// </summary>
+        internal static bool SameGroup(IList<InlineRun> runs, int i, string type, System.Func<string, string> key)
+        {
+            var k = type == null ? null : key(type);
+            if (Key(runs[i].OverlayType, key) == k) return true;
             if (type == null || !runs[i].IsBreak || runs[i].OverlayType != null) return false;
             for (int j = i + 1; j < runs.Count; j++)
             {
                 if (runs[j].IsBreak && runs[j].OverlayType == null) continue;
-                return runs[j].OverlayType == type;
+                return Key(runs[j].OverlayType, key) == k;
             }
             return false;
+        }
+
+        private static string Key(string type, System.Func<string, string> key)
+        {
+            return type == null ? null : key(type);
         }
 
         private static string QuoteOverlay(string piece, string before, string after)

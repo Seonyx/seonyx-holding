@@ -221,6 +221,7 @@
     <Compile Include="Services\ChapterService.cs" />
     <Compile Include="Services\ImportErrorText.cs" />
     <Compile Include="Services\ManuscriptText.cs" />
+    <Compile Include="Services\OverlayCssToOdt.cs" />
     <Compile Include="Services\OverlayStyles.cs" />
     <Compile Include="Services\RunsToXhtml.cs" />
     <Compile Include="Services\MarkdownInlineParser.cs" />

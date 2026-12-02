@@ -67,16 +67,19 @@ namespace Seonyx.Web.Controllers
             return File(memoryStream, "application/zip", result.ZipFileName);
         }
 
-        public ActionResult ExportChapterReview(int chapterId)
+        // overlays=bw: Black and white (no fills, no text colour); anything
+        // else: Colour.
+        public ActionResult ExportChapterReview(int chapterId, string overlays = null)
         {
             if (!IsAuthenticated()) return RedirectToAction("Login", "Admin");
 
             var chapter = db.Chapters.Find(chapterId);
             if (chapter == null || chapter.DeletedDate != null) return HttpNotFound();
 
+            bool blackAndWhite = string.Equals(overlays, "bw", StringComparison.OrdinalIgnoreCase);
             var exporter = new ChapterReviewOdtExporter();
             string fileName;
-            byte[] bytes = exporter.Export(db, chapterId, out fileName);
+            byte[] bytes = exporter.Export(db, chapterId, blackAndWhite, out fileName);
 
             return File(bytes, "application/vnd.oasis.opendocument.text", fileName);
         }

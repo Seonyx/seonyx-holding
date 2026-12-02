@@ -1,11 +1,15 @@
 # ============================================
-# Audiobook package: overlay text is never dropped
+# Review ODT: overlays styled as in the EPUB (Colour / Black and white)
 #
-# - The export option "Include overlays" is now "Pause around overlays".
-#   Ticked: unchanged (overlay on its own line between ## PAUSE lines).
-#   Unticked: the overlay text is still there, on its own line, with no
-#   ## PAUSE lines - plain text any TTS system can read. Before, unticked
-#   cut the overlay text out.
+# - Export for Review now draws overlays from the project's overlay
+#   stylesheet (Overlay Styles page): character style "Overlay" plus one
+#   "Overlay-<type>" per type, inheriting from it. One span per overlay,
+#   so its border is one box even with bold / italic inside.
+# - Export page: "Review ODT overlays: Colour / Black and white". Black and
+#   white drops fills and text colour, keeps fonts and borders; the file
+#   ends -review-bw.odt.
+# - Bold, italic and small caps now appear in all prose; no quote marks
+#   round overlay text (Manuscript .md keeps its quotes).
 #
 # No database change.
 # Run in PowerShell from any directory
@@ -20,7 +24,7 @@ Write-Host "Log: $log"
 
 try {
 
-    Write-Host "Audiobook overlay text - copy to Mort" -ForegroundColor Cyan
+    Write-Host "Review ODT overlay styling - copy to Mort" -ForegroundColor Cyan
     Write-Host "From: $src" -ForegroundColor Gray
     Write-Host "To:   $dst" -ForegroundColor Gray
     Write-Host ""
@@ -34,22 +38,25 @@ try {
 
     # New files
     Write-Host "Copying new files..." -ForegroundColor Yellow
-    $newFiles = @()
+    $newFiles = @(
+        "Services\OverlayCssToOdt.cs"
+    )
     foreach ($f in $newFiles) {
         $destDir = Split-Path (Join-Path $dst $f) -Parent
         if (-not (Test-Path $destDir)) { New-Item -ItemType Directory -Path $destDir -Force | Out-Null }
         Copy-Item (Join-Path $src $f) (Join-Path $dst $f) -Force
         Write-Host "  NEW: $f" -ForegroundColor Green
     }
-    if ($newFiles.Count -eq 0) { Write-Host "  (none)" -ForegroundColor Gray }
 
     # Modified files
     Write-Host ""
     Write-Host "Updating modified files..." -ForegroundColor Yellow
     $modifiedFiles = @(
-        "Models\ViewModels\BookEditor\AudiobookConfigViewModel.cs",
-        "Services\AudiobookPackageBuilder.cs",
-        "Views\Export\AudiobookConfig.cshtml"
+        "Controllers\ExportController.cs",
+        "Services\ChapterReviewOdtExporter.cs",
+        "Services\ManuscriptText.cs",
+        "Views\Export\Index.cshtml",
+        "Seonyx.csproj"
     )
     foreach ($f in $modifiedFiles) {
         $destDir = Split-Path (Join-Path $dst $f) -Parent
@@ -63,15 +70,24 @@ try {
     Write-Host "Post-copy steps on Mort:" -ForegroundColor Yellow
     Write-Host "============================================" -ForegroundColor Yellow
     Write-Host ""
-    Write-Host "1. Build and run (F5). No database change." -ForegroundColor White
+    Write-Host "1. Seonyx.csproj changed: reload if asked. Build and run (F5)." -ForegroundColor White
     Write-Host ""
-    Write-Host "2. Export > Audiobook package for the book with the AguaPure alert," -ForegroundColor White
-    Write-Host "   'Pause around overlays' UNticked. The paragraph is three lines:" -ForegroundColor Gray
-    Write-Host "   prose / SPONSORED ALERT... / prose, and no ## PAUSE anywhere." -ForegroundColor Gray
+    Write-Host "2. Export page, Colour: Export for Review on a chapter with overlays." -ForegroundColor White
+    Write-Host "   Open in LibreOffice. An overlay with bold / italic inside is ONE" -ForegroundColor Gray
+    Write-Host "   continuous bordered stretch, with the EPUB's fills and colours." -ForegroundColor Gray
+    Write-Host "   Bold / italic in ordinary prose show too; no quotes round overlays." -ForegroundColor Gray
     Write-Host ""
-    Write-Host "3. Same export with 'Pause around overlays' ticked: as before, the" -ForegroundColor White
-    Write-Host "   alert line has a ## PAUSE line before and after it." -ForegroundColor Gray
-    Write-Host "   README.txt (OVERLAYS) describes whichever you chose." -ForegroundColor Gray
+    Write-Host "3. Pick Black and white, export again: file ends -review-bw.odt;" -ForegroundColor White
+    Write-Host "   no fills, no coloured text; fonts and borders kept." -ForegroundColor Gray
+    Write-Host ""
+    Write-Host "4. LibreOffice Styles (F11) > Character Styles: 'Overlay' with one" -ForegroundColor White
+    Write-Host "   child per type. Modify 'Overlay' (e.g. its font): every overlay" -ForegroundColor Gray
+    Write-Host "   type without its own font follows." -ForegroundColor Gray
+    Write-Host ""
+    Write-Host "5. Mark some text with a new overlay type (e.g. 'Test Type') and" -ForegroundColor White
+    Write-Host "   export: it looks exactly like the base 'Overlay'." -ForegroundColor Gray
+    Write-Host ""
+    Write-Host "6. EPUB, audiobook, BookML and Manuscript exports: unchanged." -ForegroundColor White
     Write-Host ""
     Write-Host "============================================" -ForegroundColor Red
     Write-Host "PRODUCTION - only after Mort passes and Claude has committed:" -ForegroundColor Red

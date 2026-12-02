@@ -52,6 +52,12 @@
     <hr />
 
     <h2>Export Individual Chapters</h2>
+    <p class="review-overlays">
+        Review ODT overlays:
+        <label><input type="radio" name="reviewOverlays" value="colour" checked /> Colour</label>
+        <label><input type="radio" name="reviewOverlays" value="bw" /> Black and white</label>
+        <br /><small>Colour draws overlays as in the EPUB, from the Overlay Styles page. Black and white keeps their fonts and borders but drops fills and text colour, for black-and-white print and e-ink.</small>
+    </p>
     <table class="admin-table">
         <thead>
             <tr>
@@ -70,7 +76,7 @@
                     <td>@ch.ParagraphCount</td>
                     <td>
                         <a href="@Url.Action("ExportChapter", new { chapterId = ch.ChapterID })" class="btn btn-secondary btn-sm">Export Chapter XML</a>
-                        <a href="@Url.Action("ExportChapterReview", new { chapterId = ch.ChapterID })" class="btn btn-outline-secondary btn-sm" title="Downloads a double-spaced ODT file with paragraph identifiers, ready for editor markup.">Export for Review</a>
+                        <a href="@Url.Action("ExportChapterReview", new { chapterId = ch.ChapterID })" class="btn btn-outline-secondary btn-sm js-review-odt" title="Downloads a double-spaced ODT file with paragraph identifiers, ready for editor markup.">Export for Review</a>
                     </td>
                 </tr>
             }
@@ -82,4 +88,27 @@ else
     <div class="empty-state">
         <p>No chapters to export. Import files first.</p>
     </div>
+}
+
+@section Scripts {
+    <script>
+        // Black and white adds overlays=bw to every Export for Review link;
+        // without JavaScript the export is Colour.
+        (function () {
+            var links = document.querySelectorAll('a.js-review-odt');
+            Array.prototype.forEach.call(links, function (a) { a.setAttribute('data-base-href', a.getAttribute('href')); });
+            function apply() {
+                var checked = document.querySelector('input[name=reviewOverlays]:checked');
+                var bw = checked && checked.value === 'bw';
+                Array.prototype.forEach.call(links, function (a) {
+                    var href = a.getAttribute('data-base-href');
+                    a.setAttribute('href', bw ? href + (href.indexOf('?') >= 0 ? '&' : '?') + 'overlays=bw' : href);
+                });
+            }
+            Array.prototype.forEach.call(document.querySelectorAll('input[name=reviewOverlays]'), function (r) {
+                r.addEventListener('change', apply);
+            });
+            apply();
+        })();
+    </script>
 }
